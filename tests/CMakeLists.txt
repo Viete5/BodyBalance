@@ -1,0 +1,16 @@
+add_executable(bodybalance_tests physics_tests.cpp)
+target_link_libraries(bodybalance_tests PRIVATE bodybalance_core engine_core)
+enable_project_warnings(bodybalance_tests)
+
+foreach(test_name IN ITEMS world bodies contacts joints balance_scene platform effects replay simulation camera)
+    add_test(NAME ${test_name} COMMAND bodybalance_tests ${test_name})
+endforeach()
+
+if(BALANCE_BUILD_GUI)
+    add_executable(bodybalance_graphics_tests graphics_tests.cpp)
+    target_link_libraries(bodybalance_graphics_tests PRIVATE bodybalance_ui)
+    target_compile_definitions(bodybalance_graphics_tests PRIVATE BODYBALANCE_ENGINE_ASSETS_DIR="${ENGINE_ASSETS_DIR}")
+    enable_project_warnings(bodybalance_graphics_tests)
+    add_test(NAME graphics COMMAND bodybalance_graphics_tests)
+    set_tests_properties(graphics PROPERTIES LABELS graphics TIMEOUT 20)
+endif()
