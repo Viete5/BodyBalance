@@ -35,6 +35,7 @@ Window::create(const char* title, unsigned int scr_width, unsigned int scr_heigh
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     window = glfwCreateWindow(static_cast<int>(scr_width), static_cast<int>(scr_height), title, nullptr, nullptr);
     if (!window) {
         auto detail = glfw_error_details();

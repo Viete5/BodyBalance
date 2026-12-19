@@ -59,7 +59,11 @@ std::expected<sequence<T>*, std::string> array_sequence<T>::get_subsequence(int 
     if (start_index < 0 || end_index < start_index || end_index > get_length())
         return std::unexpected("Диапазон вне последовательности");
     std::unique_ptr<array_sequence<T>> result(create_empty());
-    for (int i = start_index; i < end_index; ++i) result->append(at_unchecked(i));
+    const int count = end_index - start_index;
+    if (auto resized = result->items.resize(count); !resized)
+        return std::unexpected(resized.error());
+    for (int i = 0; i < count; ++i)
+        result->at_unchecked(i) = at_unchecked(start_index + i);
     return result.release();
 }
 

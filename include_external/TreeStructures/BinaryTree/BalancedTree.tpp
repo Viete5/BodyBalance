@@ -107,6 +107,7 @@ std::expected<void, std::string> BalancedTree<T>::add(const T& value) {
 
 template <typename T>
 void BalancedTree<T>::remove(const T& value) {
+    if (!compare) return;
     mutable_array_sequence<Node**> path;
 
     Node** node_ptr = &root;

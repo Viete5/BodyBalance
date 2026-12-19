@@ -3,7 +3,7 @@ target_link_libraries(bodybalance_tests PRIVATE bodybalance_core engine_core)
 enable_project_warnings(bodybalance_tests)
 
 foreach(test_name IN ITEMS world bodies contacts joints platform replay independence skeleton human passive human_replay
-                           analysis motor actions prediction simulation effects recovery
+                           analysis motor actions prediction simulation effects recovery double_push
                            platform_tilt expanded_actions search_depth camera)
     add_test(NAME ${test_name} COMMAND bodybalance_tests ${test_name})
 endforeach()

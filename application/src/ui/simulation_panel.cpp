@@ -129,6 +129,7 @@ Command SimulationPanel::draw(const simulation::Simulation& simulation) {
         ImGui::Text("Запас XCoM    %+.1f см", 100 * state.xcom_margin);
     } else {
         ImGui::TextDisabled("Нет контактов стоп");
+        ImGui::TextDisabled("Запас XCoM    —");
     }
 
     ImGui::Spacing();

@@ -61,21 +61,27 @@ flowchart TD
 
 [BalanceAnalyzer](../application/src/control/balance_analyzer.cpp) вычисляет центр масс, его скорость и экстраполированный центр масс `XCoM = x + vx / sqrt(g / h)` по 12 динамическим телам. Платформа — кинематическое тело, передаваемое по `BodyId`.
 
-Точки опоры берутся из контактов стоп с платформой, где проекция нормали на локальную ось вверх платформы не меньше 0,5. Хранятся как мировые границы `[left, right]` (для `margin` и `xcom_margin`), так и фактические 2D-точки крайних контактов `support_left` / `support_right` и вертикальная проекция центра масс `center_projection` на верхнюю грань платформы. Критерии падения — касание платформы любой частью тела кроме стоп, локальная высота центра корпуса над верхней гранью платформы ниже 0,60 м или модуль его угла больше 1,25 рад.
+Точки опоры берутся из контактов стоп с платформой, где проекция нормали на локальную ось вверх платформы не меньше 0,5. Хранятся как мировые границы `[left, right]` (для `margin` и `xcom_margin`), так и фактические 2D-точки крайних контактов `support_left` / `support_right` и вертикальная проекция центра масс `center_projection` на верхнюю грань платформы. Критерии падения — касание платформы любой частью тела кроме стоп, локальная высота центра корпуса над верхней гранью платформы ниже 0,48 м (чтобы глубокий спасительный присед с наклоном не отбрасывался планировщиком) или модуль его угла больше 1,25 рад.
 
-[BalanceController и Predictor](../application/src/control/balance_controller.cpp) выполняют многошаговый лучевой поиск (`SearchConfig`: по умолчанию `max_depth = 2`, `step_ticks = 12`, `beam_width = 3`) поверх `PriorityQueue<SearchNode>` с `BinaryHeapStorage`. Из-за копирования элементов по значению внутри `BinaryHeap` снимок мира узла хранится в `std::shared_ptr<PhysicsWorld>`. На каждом шаге прогноза вызываются `JointController::apply`, `drive_platform`, `PhysicsWorld::step` и накапливается нормированная нагрузка на моторы `mean_effort`. Чтобы короткие переходные шаги не отбрасывались в середине движения, на глубине 2 дополнительно сохраняется неупавшая ветвь `Stand`.
+[BalanceController и Predictor](../application/src/control/balance_controller.cpp) выполняют многошаговый лучевой поиск (`SearchConfig`: по умолчанию `max_depth = 2`, `step_ticks = 18` = 0,15 с на сегмент, `beam_width = 3`; живой пересмотр решения остаётся каждые `decision_interval = 12` тиков = 0,1 с) поверх `PriorityQueue<SearchNode>` с `BinaryHeapStorage`. Из-за копирования элементов по значению внутри `BinaryHeap` снимок мира узла хранится в `std::shared_ptr<PhysicsWorld>`. На каждом шаге прогноза вызываются `JointController::apply`, `drive_platform`, `PhysicsWorld::step`, накапливаются нормированная нагрузка на моторы `mean_effort`, `survived_ticks` и `min_xcom_margin`. Для исключения ложных скачков стоимости от одноточечного дребезжания контактов Box2D на подошве (0,1 мм), внутри планировщика риск оценивается по функциональной опоре — нижним углам стоп с зазором не более 8 мм до верхней грани платформы (без изменения фактической телеметрии `BalanceState`). Чтобы короткие переходные шаги не отбрасывались в середине движения, на глубине 2 дополнительно сохраняется неупавшая ветвь `Stand`.
 
-Оценка узла (меньше — лучше):
+Если на глубине 1 все 13 действий привели к падению, срабатывает fallback по времени выживания: выбирается действие с максимальным `survived_ticks`, при равенстве — с минимальным `|torso_angle|`, затем с максимальной `com_height`.
+
+Оценка узла нормирована по правилу Брайсона в единицах СИ (`L_ref = 0.10 м`, `theta_ref = 0.35 рад`, `omega_ref = 1.5 рад/с`, `vx_ref = 0.50 м/с`, `vy_up_ref = 0.40 м/с`) и разделена на стоимость безопасности/усилий (`step_safety_cost`) и терминальную оценку стабилизации (`pose_cost`):
 
 ```text
-com_risk  = max(0, 0.12 − margin) при наличии опоры, иначе 0.45
-xcom_risk = max(0, 0.10 − xcom_margin) при наличии опоры, иначе 0.55
-cost = angle² + 0.18 ω² + 0.85 vx² + 0.25 vy²
-       + 0.5 com_risk² + 0.8 xcom_risk² + 0.015 mean_effort
-       + single_foot_penalty + switch_penalty + neutral_tiebreak
+com_risk  = max(0, 0.12 − margin) при наличии опоры, иначе 0.35
+xcom_risk = max(0, 0.10 − xcom_margin) при наличии опоры, иначе 0.45
+pose_scale = 0.25 при !supported или xcom_margin <= 0, 1.0 при xcom_margin >= 0.08,
+             иначе линейная интерполяция между ними (режим спасения)
+safety = 6.0 (xcom_risk / L_ref)² + 2.5 (com_risk / L_ref)²
+         + single_foot_penalty (0.25) + 0.15 mean_effort
+pose   = pose_scale · ((torso_angle / theta_ref)² + 0.6 (omega / omega_ref)²)
+         + 1.2 (vx / vx_ref)² + 0.4 (max(0, vy) / vy_up_ref)²
+penalty = (action != previous ? 0.01 : 0) + (action != Stand ? 0.02 · pose_scale : 0)
 ```
 
-Здесь `single_foot_penalty = 0.004` при опоре не на обе стопы, `switch_penalty = 0.0005` при смене действия относительно предыдущего и `neutral_tiebreak = 0.001` для любого действия кроме `Stand`. На глубинах `d >= 2` используется дисконтированная накопленная оценка `0.35 * parent.path_cost + step_cost`. Вместе с решением возвращаются `DecisionResult` (`evaluated_nodes`, `elapsed_ms`, `best_cost`).
+На глубине `d == 1` приоритет равен `safety + 0.5 · pose + penalty`; на `d >= 2` накапливается только безопасность `safety_accum = 0.4 · parent.safety_accum + safety`, а приоритет равен `safety_accum + pose + penalty`. `evaluate_cost(...)` возвращает `safety + pose + penalty`. Вместе с решением возвращаются `DecisionResult` (`evaluated_nodes`, `elapsed_ms`, `best_cost`).
 
 ## Проверка восстановления Box2D
 

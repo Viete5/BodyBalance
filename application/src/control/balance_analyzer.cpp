@@ -60,7 +60,7 @@ std::expected<BalanceState, std::string> BalanceAnalyzer::analyze(
             state.torso_angular_velocity = (*body)->GetAngularVelocity();
             const b2Vec2 torso_local = platform->GetLocalPoint((*body)->GetPosition());
             const float torso_height = torso_local.y - platform_half_height;
-            state.fallen = torso_height < 0.60f || std::abs(state.torso_angle) > 1.25f;
+            state.fallen = torso_height < 0.48f || std::abs(state.torso_angle) > 1.25f;
         }
     }
     if (mass <= 0.f) {

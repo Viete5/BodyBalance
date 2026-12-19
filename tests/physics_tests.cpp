@@ -878,15 +878,31 @@ void test_platform_tilt() {
         const float target = target_deg * b2_pi / 180.f;
         must(sim.set_platform_angle(target));
         near(sim.target_platform_angle(), target, 1e-6, "target angle recorded");
+        bool settled_double_support = false;
+        float max_settled_angle = 0.f;
         for (int i = 0; i < 420; ++i) {
             must(sim.step());
             require(!sim.state().fallen, "human stays upright on tilted platform");
+            if (i >= 300) {
+                const auto& st = sim.state();
+                max_settled_angle = std::max(max_settled_angle, std::abs(st.torso_angle));
+                if (st.left_foot_contact && st.right_foot_contact && st.margin > 0.15f) {
+                    settled_double_support = true;
+                }
+            }
         }
         near(sim.platform_angle(), target, 0.01, "platform reached target angle");
         const auto& s = sim.state();
-        require(s.supported() && s.left_foot_contact && s.right_foot_contact && s.margin > 0.f && s.com_height > 0.6f,
-                "valid support on tilted platform");
         const auto& platform = body_at(sim.world(), sim.platform_id());
+        const auto& left_foot = body_at(sim.world(), must(sim.human().body_id(Part::LeftFoot)));
+        const auto& right_foot = body_at(sim.world(), must(sim.human().body_id(Part::RightFoot)));
+        const float lf_clearance = platform.GetLocalPoint(left_foot.GetWorldPoint({0.f, -0.035f})).y
+                                   - Simulation::platform_half_height - 2.f * b2_polygonRadius;
+        const float rf_clearance = platform.GetLocalPoint(right_foot.GetWorldPoint({0.f, -0.035f})).y
+                                   - Simulation::platform_half_height - 2.f * b2_polygonRadius;
+        require(s.supported() && settled_double_support && max_settled_angle < 0.08f &&
+                lf_clearance < 0.01f && rf_clearance < 0.01f && s.com_height > 0.6f,
+                "valid support on tilted platform");
         const b2Vec2 proj_local = platform.GetLocalPoint(s.center_projection);
         near(proj_local.y, Simulation::platform_half_height, 1e-4, "projection lies on tilted top face");
         const float slope = std::tan(sim.platform_angle());
@@ -954,6 +970,64 @@ void test_expanded_actions() {
     require(std::abs(counter_l.torso_angle - counter_r.torso_angle) > 0.05f, "counter actions oppose each other");
 }
 
+void test_double_push() {
+    using namespace balance::control;
+    Simulation sim;
+    must(sim.initialize());
+    Simulation fixed;
+    must(fixed.initialize());
+    for (int i = 0; i < 120; ++i) {
+        must(sim.step());
+        must(fixed.step());
+    }
+    must(sim.push(20.f));
+    must(fixed.push(20.f));
+    int defensive_ticks = 0;
+    for (int i = 1; i <= 18; ++i) {
+        must(sim.step());
+        if (sim.action() != Action::Stand) ++defensive_ticks;
+        must(JointController::apply(fixed.world(), fixed.human(), Action::Stand));
+        fixed.world().step();
+    }
+    must(sim.push(15.f));
+    must(fixed.push(15.f));
+    float max_angle = 0.f;
+    float fixed_max_angle = 0.f;
+    float max_final_vx = 0.f;
+    float fixed_final_vx = 0.f;
+    int sim_survived = 0;
+    int fixed_survived = 0;
+    bool fixed_fallen = false;
+    for (int i = 1; i <= 480; ++i) {
+        must(sim.step());
+        if (sim.action() != Action::Stand) ++defensive_ticks;
+        must(JointController::apply(fixed.world(), fixed.human(), Action::Stand));
+        fixed.world().step();
+        const auto& b = sim.state();
+        const auto ref = must(BalanceAnalyzer::analyze(fixed.world(), fixed.human(), fixed.platform_id()));
+        if (!b.fallen) ++sim_survived;
+        fixed_fallen |= ref.fallen;
+        if (!fixed_fallen) ++fixed_survived;
+        max_angle = std::max(max_angle, std::abs(b.torso_angle));
+        fixed_max_angle = std::max(fixed_max_angle, std::abs(ref.torso_angle));
+        if (i > 360) {
+            max_final_vx = std::max(max_final_vx, std::abs(b.velocity.x));
+            fixed_final_vx = std::max(fixed_final_vx, std::abs(ref.velocity.x));
+        }
+    }
+    std::cout << "double push (+20 then +15 N*s): defensive ticks " << defensive_ticks
+              << ", sim fallen=" << sim.state().fallen << " survived=" << sim_survived
+              << " max|ang|=" << max_angle << " final|vx|=" << max_final_vx
+              << " | fixed fallen=" << fixed_fallen << " survived=" << fixed_survived
+              << " max|ang|=" << fixed_max_angle << " final|vx|=" << fixed_final_vx << '\n';
+    require(defensive_ticks > 0, "controller actively responds to double push");
+    const bool clearly_better =
+        (!sim.state().fallen && fixed_fallen) ||
+        sim_survived > fixed_survived ||
+        (!sim.state().fallen && !fixed_fallen && (max_final_vx < fixed_final_vx || max_angle < fixed_max_angle));
+    require(clearly_better, "controller outperforms static stand on double push");
+}
+
 void test_search_depth() {
     using namespace balance::control;
     Simulation sim;
@@ -970,20 +1044,62 @@ void test_search_depth() {
     for (int i = 0; i < 60; ++i) must(sim.step());
     must(sim.push(20.f));
     const auto snapshot = must(sim.world().copy());
-    const SearchConfig cfg{.max_depth = 2, .step_ticks = 12, .beam_width = 3};
+    const SearchConfig cfg{};
     const auto first = must(BalanceController::choose(
         sim.world(), sim.human(), sim.platform_id(), sim.action(), sim.target_platform_angle(), cfg));
     const auto second = must(BalanceController::choose(
         sim.world(), sim.human(), sim.platform_id(), sim.action(), sim.target_platform_angle(), cfg));
-    std::cout << "search depth=2 beam=3: nodes " << first.evaluated_nodes
+    std::cout << "search depth=" << cfg.max_depth << " step_ticks=" << cfg.step_ticks
+              << " beam=" << cfg.beam_width << ": nodes " << first.evaluated_nodes
               << ", elapsed " << first.elapsed_ms << " ms, best_cost " << first.best_cost << '\n';
-    require(first.evaluated_nodes > static_cast<int>(JointController::all_actions.size()),
+    require(cfg.step_ticks == 18 && first.evaluated_nodes > static_cast<int>(JointController::all_actions.size()),
             "multi-step search expands beyond depth 1");
     require(first.action == second.action && first.evaluated_nodes == second.evaluated_nodes &&
             std::abs(first.best_cost - second.best_cost) < 1e-6f, "deterministic search");
     Error drift;
     compare(sim.world(), *snapshot, drift);
     require(drift.position < 1e-6 && drift.velocity < 1e-6, "search does not mutate source world");
+
+    // Смена глубины сбрасывает таймер пересмотра решения.
+    must(sim.step());
+    const int nodes_before = sim.last_decision().evaluated_nodes;
+    must(sim.set_search_depth(1));
+    must(sim.step());
+    require(sim.last_decision().evaluated_nodes == static_cast<int>(JointController::all_actions.size()) &&
+            sim.last_decision().evaluated_nodes < nodes_before, "depth change triggers immediate replan");
+
+    // Survival fallback: при падении всех ветвей на глубине 1 выбирается максимально долго выживающее действие.
+    must(sim.restart());
+    for (int i = 0; i < 60; ++i) must(sim.step());
+    must(sim.push(120.f));
+    const SearchConfig critical{.max_depth = 1, .step_ticks = 90, .beam_width = 3};
+    Action expected_action = Action::Stand;
+    int expected_survived = -1;
+    float expected_angle = 0.f;
+    float expected_height = 0.f;
+    for (Action action : JointController::all_actions) {
+        const auto roll = must(Predictor::rollout(
+            sim.world(), sim.human(), sim.platform_id(), action, critical.step_ticks, sim.target_platform_angle()));
+        require(roll.state.fallen, "all branches fall in critical fallback test");
+        const float abs_angle = std::abs(roll.state.torso_angle);
+        if (expected_survived < 0 ||
+            roll.survived_ticks > expected_survived ||
+            (roll.survived_ticks == expected_survived && abs_angle < expected_angle) ||
+            (roll.survived_ticks == expected_survived && abs_angle == expected_angle &&
+             roll.state.com_height > expected_height)) {
+            expected_action = action;
+            expected_survived = roll.survived_ticks;
+            expected_angle = abs_angle;
+            expected_height = roll.state.com_height;
+        }
+    }
+    const auto fallback = must(BalanceController::choose(
+        sim.world(), sim.human(), sim.platform_id(), sim.action(), sim.target_platform_angle(), critical));
+    std::cout << "survival fallback: action=" << static_cast<int>(fallback.action)
+              << ", survived_ticks=" << expected_survived
+              << ", torso_angle=" << expected_angle
+              << ", nodes=" << fallback.evaluated_nodes << '\n';
+    require(fallback.action == expected_action, "fallback selects longest-surviving action");
 }
 
 void test_replay() {
@@ -1090,6 +1206,7 @@ int main(int argc, char** argv) {
         else if (name == "simulation") test_simulation();
         else if (name == "effects") test_effects();
         else if (name == "recovery") test_recovery();
+        else if (name == "double_push") test_double_push();
         else if (name == "platform_tilt") test_platform_tilt();
         else if (name == "expanded_actions") test_expanded_actions();
         else if (name == "search_depth") test_search_depth();

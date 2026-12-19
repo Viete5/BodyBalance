@@ -76,7 +76,10 @@ std::expected<void, std::string> Simulation::set_search_depth(int depth) {
     if (depth < 1 || depth > 3) {
         return std::unexpected("Глубина поиска должна быть от 1 до 3");
     }
-    planner_config.max_depth = depth;
+    if (planner_config.max_depth != depth) {
+        planner_config.max_depth = depth;
+        ticks_remaining = 0;
+    }
     return {};
 }
 

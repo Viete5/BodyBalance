@@ -31,6 +31,7 @@ std::expected<void, std::string> BinarySearchTree<T>::add(const T& new_value) {
 
 template <typename T>
 void BinarySearchTree<T>::remove(const T& value) {
+    if (!compare) return;
     Node** node_ptr = &root;
 
     while (*node_ptr) {

@@ -43,7 +43,7 @@ public:
 
     static std::expected<void, std::string> apply(
         engine::physics::PhysicsWorld& world, const model::Human& human, Action action);
-    static void drive(b2RevoluteJoint& joint, float target);
+    static void drive(b2RevoluteJoint& joint, float target, float gain = 12.f, float max_speed = 5.f);
 };
 
 }  // namespace balance::control

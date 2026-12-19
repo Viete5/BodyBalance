@@ -126,11 +126,13 @@ bool DirectedGraph<V, W>::has_cycle() const {
 
     for (int i = 0; i < vertices.get_length(); ++i) {
         const V& start_vertex = vertices.at_unchecked(i);
-        if (**color.get(start_vertex) != 0) {
+        auto start_color = color.get(start_vertex);
+        if (!start_color) return false;
+        if (**start_color != 0) {
             continue;
         }
 
-        **color.get(start_vertex) = 1;
+        **start_color = 1;
         stack.append(Frame{start_vertex, 0});
 
         while (stack.get_length() > 0) {
@@ -144,17 +146,21 @@ bool DirectedGraph<V, W>::has_cycle() const {
             if (next_idx < neighbors.get_length()) {
                 stack.at_unchecked(top_idx).next_neighbor++;
                 const V next_vertex = neighbors.at_unchecked(next_idx).vertex;
-                int next_color = **color.get(next_vertex);
+                auto next_color_entry = color.get(next_vertex);
+                if (!next_color_entry) return false;
+                int next_color = **next_color_entry;
 
                 if (next_color == 1) {
                     return true; // Обратное ребро к вершине на стеке -> обнаружен цикл
                 }
                 if (next_color == 0) {
-                    **color.get(next_vertex) = 1;
+                    **next_color_entry = 1;
                     stack.append(Frame{next_vertex, 0});
                 }
             } else {
-                **color.get(u) = 2; // Все исходящие рёбра исследованы
+                auto u_color = color.get(u);
+                if (!u_color) return false;
+                **u_color = 2; // Все исходящие рёбра исследованы
                 stack.pop();
             }
         }

@@ -11,13 +11,15 @@ namespace balance::control {
 
 struct SearchConfig {
     int max_depth = 2;
-    int step_ticks = 12;
+    int step_ticks = 18;
     int beam_width = 3;
 };
 
 struct RolloutResult {
     BalanceState state;
     float mean_effort = 0.f;
+    int survived_ticks = 0;
+    float min_xcom_margin = 0.f;
     std::shared_ptr<engine::physics::PhysicsWorld> world;
 };
 
@@ -46,6 +48,8 @@ public:
 class BalanceController final {
 public:
     static constexpr int decision_interval = 12;
+
+    static float step_safety_cost(const BalanceState& state, float mean_effort);
 
     static float evaluate_cost(
         const BalanceState& state, float mean_effort, Action action, Action previous_action);

@@ -43,6 +43,7 @@ void BinarySearchTreeBase<T>::clear(Node* node) const {
 template <typename T>
 typename BinarySearchTreeBase<T>::Node*
 BinarySearchTreeBase<T>::find_node(Node* node, const T& data) const {
+    if (!compare) return nullptr;
     while (node) {
         int result = compare(data, node->data);
         if (result < 0) node = node->left;
@@ -56,7 +57,7 @@ BinarySearchTreeBase<T>::find_node(Node* node, const T& data) const {
 template <typename T>
 bool BinarySearchTreeBase<T>::same_nodes(const Node* first, const Node* second) const {
     if (!first && !second) return true;
-    if (!first || !second) return false;
+    if (!first || !second || !compare) return false;
     if (compare(first->data, second->data) != 0) return false;
 
     return same_nodes(first->left, second->left)
