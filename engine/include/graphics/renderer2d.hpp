@@ -5,10 +5,12 @@
 #include "graphics/opengl/GLShaderProgram.hpp"
 #include "graphics/opengl/GLVertexArray.hpp"
 #include "graphics/opengl/GLVertexBuffer.hpp"
-#include "graphics/camera.hpp"
+#include "graphics/camera2d.hpp"
 
+#include <expected>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace engine::graphics {
@@ -19,25 +21,22 @@ struct Color {
 
 class Renderer2D final {
 public:
-    Renderer2D(const std::filesystem::path& vertex_shader, const std::filesystem::path& fragment_shader);
+    std::expected<void, std::string>
+    initialize(const std::filesystem::path& vertex_shader, const std::filesystem::path& fragment_shader);
 
     void line(Point2 a, Point2 b, Color color);
-    void point(Point2 position, float pixels, Color color);
     void polygon(std::span<const Point2> corners, Color color, bool filled = false);
     void circle(Point2 position, float radius, Color color, bool filled = false);
-    void arrow(Point2 from, Point2 to, Color color);
-    void grid(const Camera2D& camera, Viewport viewport);
-    void flush(const Camera2D& camera, Viewport viewport);
+    std::expected<void, std::string> flush(const Camera2D& camera, Viewport viewport);
     void clear_frame(int width, int height) const;
 
 private:
     struct Vertex {
         float x, y;
         Color color;
-        float size;
     };
 
-    void upload(GLenum mode, std::vector<Vertex>& vertices);
+    std::expected<void, std::string> upload_lines();
 
     engine::graphics::opengl::GLShader shader;
     engine::graphics::opengl::VBO vertex_buffer;
@@ -46,7 +45,7 @@ private:
     std::vector<Vertex> polygons;
     std::vector<GLuint> polygon_indices;
     std::vector<Vertex> lines;
-    std::vector<Vertex> points;
+    bool initialized = false;
 };
 
 }  // namespace engine::graphics

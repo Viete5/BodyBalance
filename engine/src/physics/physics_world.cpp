@@ -2,25 +2,10 @@
 
 #include <cmath>
 #include <limits>
-#include <stdexcept>
 
 namespace engine::physics {
 
 namespace {
-
-WorldSettings validate_settings(const WorldSettings& settings) {
-    constexpr double float_max = std::numeric_limits<float>::max();
-    if (!std::isfinite(settings.step_seconds) || settings.step_seconds <= 1.0 / float_max ||
-        settings.step_seconds > float_max || settings.velocity_iterations <= 0 ||
-        settings.position_iterations <= 0 || !settings.gravity.IsValid()) {
-        throw std::invalid_argument("Invalid physics world settings");
-    }
-    const auto step = static_cast<float>(settings.step_seconds);
-    if (!std::isfinite(1.0f / step)) {
-        throw std::invalid_argument("Physics step is too small for Box2D");
-    }
-    return settings;
-}
 
 bool nonnegative(float value) {
     return b2IsValid(value) && value >= 0;
@@ -28,23 +13,40 @@ bool nonnegative(float value) {
 
 }  // namespace
 
+PhysicsWorld::PhysicsWorld() : PhysicsWorld(WorldSettings{}) {}
+
+std::expected<std::unique_ptr<PhysicsWorld>, std::string> PhysicsWorld::create(const WorldSettings& settings) {
+    const double dt = settings.step_seconds;
+    if (!(dt > 1.0 / std::numeric_limits<float>::max() && dt <= std::numeric_limits<float>::max()) ||
+        !std::isfinite(1.0f / static_cast<float>(dt))) {
+        return std::unexpected(std::string("Недопустимый шаг физики"));
+    }
+    if (settings.velocity_iterations <= 0 || settings.position_iterations <= 0) {
+        return std::unexpected(std::string("Число итераций должно быть положительным"));
+    }
+    if (!settings.gravity.IsValid()) {
+        return std::unexpected(std::string("Некорректная гравитация"));
+    }
+    return std::unique_ptr<PhysicsWorld>(new PhysicsWorld(settings));
+}
+
 PhysicsWorld::PhysicsWorld(const WorldSettings& settings)
-    : world_settings(validate_settings(settings)), native_world(world_settings.gravity) {
+    : world_settings(settings), native_world(world_settings.gravity) {
     native_world.SetAllowSleeping(world_settings.allow_sleep);
     native_world.SetWarmStarting(world_settings.warm_starting);
     native_world.SetContinuousPhysics(world_settings.continuous_physics);
 }
 
-BodyId PhysicsWorld::add_body(const b2BodyDef& definition) {
+std::expected<BodyId, std::string> PhysicsWorld::add_body(const b2BodyDef& definition) {
     if (native_world.IsLocked()) {
-        throw std::logic_error("Cannot add a body during a physics step");
+        return std::unexpected(std::string("Нельзя добавить тело во время шага"));
     }
     if ((definition.type != b2_staticBody && definition.type != b2_kinematicBody &&
          definition.type != b2_dynamicBody) || !definition.position.IsValid() ||
         !definition.linearVelocity.IsValid() || !b2IsValid(definition.angle) ||
         !b2IsValid(definition.angularVelocity) || !b2IsValid(definition.gravityScale) ||
         !nonnegative(definition.linearDamping) || !nonnegative(definition.angularDamping)) {
-        throw std::invalid_argument("Invalid body definition");
+        return std::unexpected(std::string("Некорректные параметры тела"));
     }
     const BodyId id = bodies.get_length();
     bodies.append(nullptr);
@@ -52,34 +54,35 @@ BodyId PhysicsWorld::add_body(const b2BodyDef& definition) {
     return id;
 }
 
-BodyId PhysicsWorld::add_box(const b2BodyDef& definition, b2Vec2 half_extent, b2FixtureDef material) {
+std::expected<BodyId, std::string> PhysicsWorld::add_box(const b2BodyDef& definition, b2Vec2 half_extent, b2FixtureDef material) {
     if (!half_extent.IsValid() || half_extent.x <= 0 || half_extent.y <= 0 ||
         !nonnegative(material.density) || !nonnegative(material.friction) ||
         !nonnegative(material.restitution) || !nonnegative(material.restitutionThreshold)) {
-        throw std::invalid_argument("Invalid box geometry or material");
+        return std::unexpected(std::string("Некорректная геометрия или материал"));
     }
     b2PolygonShape shape;
     shape.SetAsBox(half_extent.x, half_extent.y);
     material.shape = &shape;
     const auto id = add_body(definition);
-    body(id).CreateFixture(&material);
+    if (!id) return std::unexpected(id.error());
+    bodies[*id]->CreateFixture(&material);
     return id;
 }
 
-JointId PhysicsWorld::add_revolute(const b2RevoluteJointDef& definition) {
+std::expected<JointId, std::string> PhysicsWorld::add_revolute(const b2RevoluteJointDef& definition) {
     if (native_world.IsLocked()) {
-        throw std::logic_error("Cannot add a joint during a physics step");
+        return std::unexpected(std::string("Нельзя создать сустав во время шага"));
     }
     if (!definition.bodyA || !definition.bodyB ||
         definition.bodyA == definition.bodyB ||
         definition.bodyA->GetWorld() != &native_world || definition.bodyB->GetWorld() != &native_world) {
-        throw std::invalid_argument("Revolute joint requires distinct bodies in this world");
+        return std::unexpected(std::string("Сустав требует два разных тела одного мира"));
     }
     if (!definition.localAnchorA.IsValid() || !definition.localAnchorB.IsValid() ||
         !b2IsValid(definition.referenceAngle) || !b2IsValid(definition.lowerAngle) ||
         !b2IsValid(definition.upperAngle) || definition.lowerAngle > definition.upperAngle ||
         !b2IsValid(definition.motorSpeed) || !nonnegative(definition.maxMotorTorque)) {
-        throw std::invalid_argument("Invalid revolute joint settings");
+        return std::unexpected(std::string("Некорректные параметры сустава"));
     }
     const JointId id = joints.get_length();
     joints.append(nullptr);
@@ -87,20 +90,153 @@ JointId PhysicsWorld::add_revolute(const b2RevoluteJointDef& definition) {
     return id;
 }
 
-b2Body& PhysicsWorld::body(BodyId id) { return *bodies[id]; }
-const b2Body& PhysicsWorld::body(BodyId id) const { return *bodies[id]; }
-b2RevoluteJoint& PhysicsWorld::joint(JointId id) { return *joints[id]; }
-const b2RevoluteJoint& PhysicsWorld::joint(JointId id) const { return *joints[id]; }
+std::expected<b2Body*, std::string> PhysicsWorld::body(BodyId id) {
+    if (id < 0 || id >= body_count()) {
+        return std::unexpected("Неизвестное тело " + std::to_string(id));
+    }
+    return bodies[id];
+}
+
+std::expected<const b2Body*, std::string> PhysicsWorld::body(BodyId id) const {
+    if (id < 0 || id >= body_count()) {
+        return std::unexpected("Неизвестное тело " + std::to_string(id));
+    }
+    return bodies[id];
+}
+
+std::expected<b2RevoluteJoint*, std::string> PhysicsWorld::joint(JointId id) {
+    if (id < 0 || id >= joint_count()) {
+        return std::unexpected("Неизвестный сустав " + std::to_string(id));
+    }
+    return joints[id];
+}
+
+std::expected<const b2RevoluteJoint*, std::string> PhysicsWorld::joint(JointId id) const {
+    if (id < 0 || id >= joint_count()) {
+        return std::unexpected("Неизвестный сустав " + std::to_string(id));
+    }
+    return joints[id];
+}
+
 int PhysicsWorld::body_count() const { return bodies.get_length(); }
 int PhysicsWorld::joint_count() const { return joints.get_length(); }
 
-BodyId PhysicsWorld::id_of(const b2Body* body) const {
+std::expected<BodyId, std::string> PhysicsWorld::id_of(const b2Body* body) const {
     for (BodyId id = 0; id < body_count(); ++id) {
         if (bodies[id] == body) {
             return id;
         }
     }
-    throw std::logic_error("Body was not created by PhysicsWorld");
+    return std::unexpected(std::string("Тело не зарегистрировано в PhysicsWorld"));
+}
+
+mutable_array_sequence<ContactPoint> PhysicsWorld::contact_points() const {
+    mutable_array_sequence<ContactPoint> result;
+    for (const b2Contact* contact = native_world.GetContactList(); contact; contact = contact->GetNext()) {
+        const b2Manifold& manifold = *contact->GetManifold();
+        if (!contact->IsEnabled() || !contact->IsTouching() || manifold.pointCount == 0) {
+            continue;
+        }
+        b2WorldManifold world_manifold;
+        contact->GetWorldManifold(&world_manifold);
+        for (int i = 0; i < manifold.pointCount; ++i) {
+            result.append({
+                contact->GetFixtureA()->GetBody(), contact->GetFixtureB()->GetBody(),
+                world_manifold.points[i], world_manifold.normal, world_manifold.separations[i],
+                manifold.points[i].normalImpulse, manifold.points[i].tangentImpulse,
+            });
+        }
+    }
+    return result;
+}
+
+std::expected<std::unique_ptr<PhysicsWorld>, std::string> PhysicsWorld::copy() const {
+    if (native_world.IsLocked()) {
+        return std::unexpected("Копирование доступно только между шагами");
+    }
+    if (native_world.GetBodyCount() != body_count() || native_world.GetJointCount() != joint_count()) {
+        return std::unexpected("В мире есть незарегистрированные тела или суставы");
+    }
+    auto result = create(world_settings);
+    if (!result) return std::unexpected(result.error());
+    auto& target = **result;
+    target.tick_count = tick_count;
+
+    // Порядок регистрации сохраняет локальные идентификаторы тел и суставов.
+    mutable_array_sequence<const b2Fixture*> fixtures;
+    for (BodyId id = 0; id < body_count(); ++id) {
+        const auto& source = *bodies[id];
+        b2BodyDef def;
+        def.type = source.GetType();
+        def.position = source.GetPosition();
+        def.angle = source.GetAngle();
+        def.linearDamping = source.GetLinearDamping();
+        def.angularDamping = source.GetAngularDamping();
+        def.allowSleep = source.IsSleepingAllowed();
+        def.fixedRotation = source.IsFixedRotation();
+        def.bullet = source.IsBullet();
+        def.enabled = source.IsEnabled();
+        def.gravityScale = source.GetGravityScale();
+        auto created = target.add_body(def);
+        if (!created) return std::unexpected(created.error());
+        auto& body = *target.bodies[id];
+
+        // Box2D добавляет формы в начало списка и копирует геометрию в новый мир.
+        for (auto* fixture = source.GetFixtureList(); fixture; fixture = fixture->GetNext()) {
+            if (fixture->GetType() == b2Shape::e_chain) {
+                return std::unexpected("Неподдерживаемая форма тела " + std::to_string(id));
+            }
+            fixtures.append(fixture);
+        }
+        while (fixtures.get_length() > 0) {
+            const auto* fixture = fixtures.pop();
+            b2FixtureDef material;
+            material.shape = fixture->GetShape();
+            material.density = fixture->GetDensity();
+            material.friction = fixture->GetFriction();
+            material.restitution = fixture->GetRestitution();
+            material.restitutionThreshold = fixture->GetRestitutionThreshold();
+            material.isSensor = fixture->IsSensor();
+            material.filter = fixture->GetFilterData();
+            body.CreateFixture(&material);
+        }
+        if (def.type == b2_dynamicBody) {
+            b2MassData mass;
+            source.GetMassData(&mass);
+            body.SetMassData(&mass);
+        }
+    }
+
+    for (JointId id = 0; id < joint_count(); ++id) {
+        auto& source = *joints[id];
+        auto a = id_of(source.GetBodyA());
+        auto b = id_of(source.GetBodyB());
+        if (!a) return std::unexpected(a.error());
+        if (!b) return std::unexpected(b.error());
+        b2RevoluteJointDef def;
+        def.bodyA = target.bodies[*a];
+        def.bodyB = target.bodies[*b];
+        def.localAnchorA = source.GetLocalAnchorA();
+        def.localAnchorB = source.GetLocalAnchorB();
+        def.referenceAngle = source.GetReferenceAngle();
+        def.collideConnected = source.GetCollideConnected();
+        def.enableLimit = source.IsLimitEnabled();
+        def.lowerAngle = source.GetLowerLimit();
+        def.upperAngle = source.GetUpperLimit();
+        def.enableMotor = source.IsMotorEnabled();
+        def.motorSpeed = source.GetMotorSpeed();
+        def.maxMotorTorque = source.GetMaxMotorTorque();
+        auto created = target.add_revolute(def);
+        if (!created) return std::unexpected(created.error());
+    }
+
+    // Сдвиг центра масс при создании форм может менять скорость тела.
+    for (BodyId id = 0; id < body_count(); ++id) {
+        target.bodies[id]->SetLinearVelocity(bodies[id]->GetLinearVelocity());
+        target.bodies[id]->SetAngularVelocity(bodies[id]->GetAngularVelocity());
+        target.bodies[id]->SetAwake(bodies[id]->IsAwake());
+    }
+    return result;
 }
 
 void PhysicsWorld::step() {
@@ -109,33 +245,23 @@ void PhysicsWorld::step() {
     ++tick_count;
 }
 
-void PhysicsWorld::set_gravity(b2Vec2 gravity) {
+std::expected<void, std::string> PhysicsWorld::set_gravity(b2Vec2 gravity) {
     if (!gravity.IsValid()) {
-        throw std::invalid_argument("Gravity must be finite");
+        return std::unexpected(std::string("Некорректная гравитация"));
     }
     world_settings.gravity = gravity;
     native_world.SetGravity(gravity);
     for (BodyId id = 0; id < body_count(); ++id) {
-        if (body(id).GetType() == b2_dynamicBody) {
-            body(id).SetAwake(true);
+        if (bodies[id]->GetType() == b2_dynamicBody) {
+            bodies[id]->SetAwake(true);
         }
     }
+    return {};
 }
 
 void PhysicsWorld::set_warm_starting(bool enabled) {
     world_settings.warm_starting = enabled;
     native_world.SetWarmStarting(enabled);
-}
-
-void PhysicsWorld::debug_draw(b2Draw& draw) {
-    native_world.SetDebugDraw(&draw);
-    try {
-        native_world.DebugDraw();
-    } catch (...) {
-        native_world.SetDebugDraw(nullptr);
-        throw;
-    }
-    native_world.SetDebugDraw(nullptr);
 }
 
 }  // namespace engine::physics

@@ -8,40 +8,8 @@ namespace {
 
 int to_glfw_key(Key key) {
     switch (key) {
-        case Key::W:
-            return GLFW_KEY_W;
-        case Key::A:
-            return GLFW_KEY_A;
-        case Key::S:
-            return GLFW_KEY_S;
-        case Key::D:
-            return GLFW_KEY_D;
-        case Key::Q:
-            return GLFW_KEY_Q;
-        case Key::E:
-            return GLFW_KEY_E;
-        case Key::M:
-            return GLFW_KEY_M;
-        case Key::O:
-            return GLFW_KEY_O;
         case Key::Escape:
             return GLFW_KEY_ESCAPE;
-        case Key::P:
-            return GLFW_KEY_P;
-        case Key::R:
-            return GLFW_KEY_R;
-        case Key::Z:
-            return GLFW_KEY_Z;
-        case Key::X:
-            return GLFW_KEY_X;
-        case Key::C:
-            return GLFW_KEY_C;
-        case Key::V:
-            return GLFW_KEY_V;
-        case Key::Space:
-            return GLFW_KEY_SPACE;
-        case Key::LeftControl:
-            return GLFW_KEY_LEFT_CONTROL;
         case Key::F11:
             return GLFW_KEY_F11;
         case Key::Count:
@@ -66,37 +34,30 @@ int to_glfw_mouse_button(MouseButton button) {
 
 }  // namespace
 
-Input::Input() = default;
-
 Input::~Input() {
-    detach();
+    if (window) {
+        glfwSetCursorPosCallback(window, nullptr);
+        glfwSetMouseButtonCallback(window, nullptr);
+        glfwSetScrollCallback(window, nullptr);
+        glfwSetWindowUserPointer(window, nullptr);
+    }
 }
 
 void Input::attach(GLFWwindow* window) {
-    detach();
-    this->window = window;
-    if (!window) {
+    if (!window || this->window) {
         return;
     }
-    previous_user_pointer = glfwGetWindowUserPointer(window);
-    glfwSetWindowUserPointer(window, this);
-    previous_cursor = glfwSetCursorPosCallback(window, cursor_position_callback);
-    previous_button = glfwSetMouseButtonCallback(window, mouse_button_callback);
-    previous_scroll = glfwSetScrollCallback(window, scroll_callback);
-    double x, y;
+    this->window = window;
+    double x = 0;
+    double y = 0;
     glfwGetCursorPos(window, &x, &y);
-    first_mouse_event = true;
-    update_mouse_position(x, y);
-}
+    last_x = static_cast<float>(x);
+    last_y = static_cast<float>(y);
 
-void Input::detach() {
-    if (window) {
-        glfwSetCursorPosCallback(window, previous_cursor);
-        glfwSetMouseButtonCallback(window, previous_button);
-        glfwSetScrollCallback(window, previous_scroll);
-        glfwSetWindowUserPointer(window, previous_user_pointer);
-        window = nullptr;
-    }
+    glfwSetWindowUserPointer(window, this);
+    glfwSetCursorPosCallback(window, cursor_position_callback);
+    glfwSetMouseButtonCallback(window, mouse_button_callback);
+    glfwSetScrollCallback(window, scroll_callback);
 }
 
 void Input::begin_frame() {
@@ -119,28 +80,13 @@ void Input::update_key_states() {
 }
 
 bool Input::is_key_down(Key key) const {
-    if (!window) {
-        return false;
-    }
-
-    if (key == Key::Count) {
-        return false;
-    }
-
-    return current_keys[get_key_index(key)];
+    const auto index = static_cast<std::size_t>(key);
+    return index < current_keys.size() && current_keys[index];
 }
 
 bool Input::is_key_pressed(Key key) const {
-    if (!window) {
-        return false;
-    }
-
-    if (key == Key::Count) {
-        return false;
-    }
-
-    const std::size_t key_index = get_key_index(key);
-    return current_keys[key_index] && !previous_keys[key_index];
+    const auto index = static_cast<std::size_t>(key);
+    return is_key_down(key) && !previous_keys[index];
 }
 
 bool Input::is_mouse_button_down(MouseButton button) const {
@@ -169,7 +115,12 @@ void Input::cursor_position_callback(GLFWwindow* window, double x, double y) {
         return;
     }
 
-    input->update_mouse_position(x, y);
+    const auto mouse_x = static_cast<float>(x);
+    const auto mouse_y = static_cast<float>(y);
+    input->delta_x += mouse_x - input->last_x;
+    input->delta_y += input->last_y - mouse_y;
+    input->last_x = mouse_x;
+    input->last_y = mouse_y;
 }
 
 void Input::mouse_button_callback(GLFWwindow* window, int button, int action, int) {
@@ -185,25 +136,6 @@ void Input::scroll_callback(GLFWwindow* window, double, double y) {
     if (input) {
         input->scroll_y += static_cast<float>(y);
     }
-}
-
-void Input::update_mouse_position(double x, double y) {
-    if (first_mouse_event) {
-        last_x = static_cast<float>(x);
-        last_y = static_cast<float>(y);
-        first_mouse_event = false;
-        return;
-    }
-
-    delta_x += static_cast<float>(x) - last_x;
-    delta_y += last_y - static_cast<float>(y);
-
-    last_x = static_cast<float>(x);
-    last_y = static_cast<float>(y);
-}
-
-std::size_t Input::get_key_index(Key key) {
-    return static_cast<std::size_t>(key);
 }
 
 }  // namespace engine::platform

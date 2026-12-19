@@ -3,19 +3,25 @@
 
 #include "graphics/opengl/opengl.hpp"
 
+#include <expected>
+#include <filesystem>
+#include <string>
+
 namespace engine::graphics::opengl {
 
 class GLShader {
 public:
+    GLShader() = default;
     // Принимает пути к вершинному и фрагментному шейдерам.
-    GLShader(const char* , const char*);
+    std::expected<void, std::string>
+    initialize(const std::filesystem::path& vertex, const std::filesystem::path& fragment);
     GLShader(const GLShader& other) = delete;
     GLShader& operator=(const GLShader& other) = delete;
-    GLShader(GLShader&& other) noexcept;
-    GLShader& operator=(GLShader&& other) noexcept;
     ~GLShader();
+    void reset() noexcept;
 
-    void set_uniform4f(const char* , float, float, float , float ) const;
+    std::expected<void, std::string>
+    set_uniform4f(const char* name, float x, float y, float z, float w) const;
 
     void activate() const;
 private:

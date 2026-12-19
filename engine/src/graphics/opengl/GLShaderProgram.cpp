@@ -1,110 +1,128 @@
 #include "graphics/opengl/GLShaderProgram.hpp"
 
 #include <fstream>
-#include <sstream>
-#include <stdexcept>
+#include <limits>
 #include <string>
 
 namespace engine::graphics::opengl {
-
 namespace {
 
-std::string get_file_contents(const char* filename) {
-    std::ifstream file(filename, std::ios::binary);
+struct ShaderStage {
+    GLuint id;
+    explicit ShaderStage(GLenum type) : id(glCreateShader(type)) {}
+    ShaderStage(const ShaderStage&) = delete;
+    ShaderStage& operator=(const ShaderStage&) = delete;
+    ~ShaderStage() {
+        if (id) glDeleteShader(id);
+    }
+};
+
+std::expected<std::string, std::string> read_source(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
-        throw std::runtime_error(std::string("Failed to open shader: ") + filename);
+        return std::unexpected("Не удалось открыть шейдер " + path.string());
     }
-    std::ostringstream contents;
-    contents << file.rdbuf();
-    if (file.bad()) {
-        throw std::runtime_error(std::string("Failed to read shader: ") + filename);
+    const auto length = file.tellg();
+    if (length <= 0 || length > std::numeric_limits<GLint>::max()) {
+        return std::unexpected("Некорректный размер шейдера " + path.string());
     }
-    return contents.str();
+    std::string source(static_cast<std::size_t>(length), '\0');
+    if (!file.seekg(0).read(source.data(), length)) {
+        return std::unexpected("Не удалось прочитать шейдер " + path.string());
+    }
+    return source;
+}
+
+std::expected<void, std::string> compile(const ShaderStage& stage, const std::string& code,
+                                            const std::filesystem::path& path) {
+    if (!stage.id) {
+        return std::unexpected("Не удалось создать шейдер " + path.string() +
+                               " (OpenGL " + std::to_string(glGetError()) + ")");
+    }
+    const char* source = code.data();
+    const auto length = static_cast<GLint>(code.size());
+    glShaderSource(stage.id, 1, &source, &length);
+    glCompileShader(stage.id);
+    GLint success = 0;
+    glGetShaderiv(stage.id, GL_COMPILE_STATUS, &success);
+    if (!success) {
+        GLint size = 0;
+        glGetShaderiv(stage.id, GL_INFO_LOG_LENGTH, &size);
+        std::string log(size, '\0');
+        glGetShaderInfoLog(stage.id, size, nullptr, log.data());
+        return std::unexpected("Ошибка компиляции шейдера " + path.string() + ": " + log);
+    }
+    return {};
 }
 
 } // namespace
 
-GLShader::GLShader(const char *vertex_file, const char *fragment_file) {
-    std::string vertex_code = get_file_contents(vertex_file);
-    std::string fragment_code = get_file_contents(fragment_file);
+std::expected<void, std::string>
+GLShader::initialize(const std::filesystem::path& vertex, const std::filesystem::path& fragment) {
+    if (id) return std::unexpected(std::string("Шейдерная программа уже создана"));
+    auto vertex_code = read_source(vertex);
+    if (!vertex_code) return std::unexpected(vertex_code.error());
+    auto fragment_code = read_source(fragment);
+    if (!fragment_code) return std::unexpected(fragment_code.error());
 
-    const char *vertex_source = vertex_code.c_str();
-    const char *fragment_source = fragment_code.c_str();
-
-    unsigned int vertex_shader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vertex_shader, 1, &vertex_source, nullptr);
-    glCompileShader(vertex_shader);
-    int success;
-    char info_log[512];
-    glGetShaderiv(vertex_shader, GL_COMPILE_STATUS, &success);
-    if (!success)
-    {
-        glGetShaderInfoLog(vertex_shader, 512, nullptr, info_log);
-        glDeleteShader(vertex_shader);
-        throw std::runtime_error(std::string("Vertex shader ") + vertex_file + ": " + info_log);
-    }
-
-    unsigned int fragment_shader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fragment_shader, 1, &fragment_source, nullptr);
-    glCompileShader(fragment_shader);
-    glGetShaderiv(fragment_shader, GL_COMPILE_STATUS, &success);
-    if (!success)
-    {
-        glGetShaderInfoLog(fragment_shader, 512, nullptr, info_log);
-        glDeleteShader(vertex_shader);
-        glDeleteShader(fragment_shader);
-        throw std::runtime_error(std::string("Fragment shader ") + fragment_file + ": " + info_log);
-    }
+    ShaderStage vs(GL_VERTEX_SHADER);
+    auto compiled = compile(vs, *vertex_code, vertex);
+    if (!compiled) return std::unexpected(compiled.error());
+    ShaderStage fs(GL_FRAGMENT_SHADER);
+    compiled = compile(fs, *fragment_code, fragment);
+    if (!compiled) return std::unexpected(compiled.error());
 
     id = glCreateProgram();
-    glAttachShader(id, vertex_shader);
-    glAttachShader(id, fragment_shader);
+    if (!id) {
+        return std::unexpected("Ошибка создания шейдерной программы (OpenGL " + std::to_string(glGetError()) + ")");
+    }
+    glAttachShader(id, vs.id);
+    glAttachShader(id, fs.id);
     glLinkProgram(id);
+    GLint success = 0;
     glGetProgramiv(id, GL_LINK_STATUS, &success);
     if (!success) {
-        glGetProgramInfoLog(id, 512, nullptr, info_log);
-        glDeleteShader(vertex_shader);
-        glDeleteShader(fragment_shader);
-        glDeleteProgram(id);
-        throw std::runtime_error(std::string("Shader linking failed (") + vertex_file +
-                                 ", " + fragment_file + "): " + info_log);
+        GLint size = 0;
+        glGetProgramiv(id, GL_INFO_LOG_LENGTH, &size);
+        std::string log(size, '\0');
+        glGetProgramInfoLog(id, size, nullptr, log.data());
+        reset();
+        return std::unexpected("Ошибка линковки шейдерной программы " + vertex.string() + " + " +
+                               fragment.string() + ": " + log);
     }
-    glDeleteShader(vertex_shader);
-    glDeleteShader(fragment_shader);
-}
-
-GLShader::GLShader(GLShader&& other) noexcept
-    : id(other.id) {
-    other.id = 0;
-}
-
-GLShader& GLShader::operator=(GLShader&& other) noexcept {
-    if (&other == this) {
-        return *this;
-    }
-
-    if (id != 0) {
-        glDeleteProgram(id);
-    }
-
-    id = other.id;
-    other.id = 0;
-
-    return *this;
+    glDetachShader(id, vs.id);
+    glDetachShader(id, fs.id);
+    return {};
 }
 
 GLShader::~GLShader() {
-    if (id != 0) {
+    reset();
+}
+
+void GLShader::reset() noexcept {
+    if (id) {
         glDeleteProgram(id);
+        id = 0;
     }
 }
 
-void GLShader::set_uniform4f(const char* name, float v0, float v1, float v2, float v3) const{
-    int location = glGetUniformLocation(id, name);
+std::expected<void, std::string> GLShader::set_uniform4f(const char* name, float v0, float v1, float v2, float v3) const {
+    if (!name || !*name) {
+        return std::unexpected(std::string("Не задано имя параметра шейдера"));
+    }
+    const int location = glGetUniformLocation(id, name);
+    if (location < 0) {
+        return std::unexpected(std::string("Нет параметра шейдера ") + name);
+    }
     glUniform4f(location, v0, v1, v2, v3);
+    if (auto error = glGetError(); error != GL_NO_ERROR) {
+        return std::unexpected(std::string("Ошибка установки параметра ") + name +
+                               " (OpenGL " + std::to_string(error) + ")");
+    }
+    return {};
 }
 
-void GLShader::activate() const{
+void GLShader::activate() const {
     glUseProgram(id);
 }
 

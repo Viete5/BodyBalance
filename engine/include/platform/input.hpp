@@ -9,23 +9,7 @@ struct GLFWwindow;
 namespace engine::platform {
 
 enum class Key {
-    W,
-    A,
-    S,
-    D,
-    Q,
-    E,
-    M,
-    O,
-    P,
-    R,
-    Z,
-    X,
-    C,
-    V,
     Escape,
-    Space,
-    LeftControl,
     F11,
     Count
 };
@@ -38,7 +22,7 @@ enum class MouseButton {
 
 class Input final {
 public:
-    Input();
+    Input() = default;
     ~Input();
     Input(const Input&) = delete;
     Input& operator=(const Input&) = delete;
@@ -63,26 +47,18 @@ private:
 
     static void mouse_button_callback(GLFWwindow* window, int button, int action, int modifiers);
     static void scroll_callback(GLFWwindow* window, double x, double y);
-    void detach();
-    void update_mouse_position(double x, double y);
-    static std::size_t get_key_index(Key key);
 
     GLFWwindow* window = nullptr;
 
     std::array<bool, static_cast<std::size_t>(Key::Count)> current_keys{};
     std::array<bool, static_cast<std::size_t>(Key::Count)> previous_keys{};
 
-    void (*previous_cursor)(GLFWwindow*, double, double) = nullptr;
-    void (*previous_button)(GLFWwindow*, int, int, int) = nullptr;
-    void (*previous_scroll)(GLFWwindow*, double, double) = nullptr;
-    void* previous_user_pointer = nullptr;
     std::array<bool, 3> pressed_buttons{};
     float scroll_y = 0;
     float delta_x = 0.0f;
     float delta_y = 0.0f;
     float last_x = 0.0f;
     float last_y = 0.0f;
-    bool first_mouse_event = true;
 };
 
 }  // namespace engine::platform

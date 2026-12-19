@@ -1,4 +1,4 @@
-#include "graphics/camera.hpp"
+#include "graphics/camera2d.hpp"
 
 #include <algorithm>
 #include <cmath>

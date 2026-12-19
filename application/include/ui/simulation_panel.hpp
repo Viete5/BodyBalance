@@ -1,18 +1,18 @@
 #ifndef SIMULATION_PANEL_HPP
 #define SIMULATION_PANEL_HPP
 
-#include "ui/inspector.hpp"
+#include "graphics/renderer2d.hpp"
+#include "simulation/simulation.hpp"
 
 namespace balance::ui {
 
-class SceneViewport;
+enum class Command { None, Toggle, Step, Restart, PushLeft, PushRight };
 
 class SimulationPanel final {
 public:
-    void draw(simulation::Simulation& simulation, SceneViewport& viewport, float width, float height);
-
-private:
-    Inspector inspector;
+    static constexpr float width = 266;
+    static Command draw(const simulation::Simulation& simulation);
+    static void draw_model(engine::graphics::Renderer2D& renderer, const simulation::Simulation& simulation);
 };
 
 }  // namespace balance::ui

@@ -1,19 +1,13 @@
-#include "core/application.hpp"
-#include "scene/balance_scene.hpp"
+#include "application.hpp"
 
-#include <cstdio>
-#include <exception>
-#include <memory>
+#include <iostream>
 
 int main() {
-    try {
-        engine::core::ApplicationConfig config;
-        config.title = "BodyBalance";
-        config.assets_dir = BODYBALANCE_ENGINE_ASSETS_DIR;
-        engine::core::Application application;
-        return application.run(std::make_unique<balance::scene::BalanceScene>(), config);
-    } catch (const std::exception& error) {
-        std::fprintf(stderr, "%s\n", error.what());
+    balance::Application application;
+    auto result = application.run(std::filesystem::path(BODYBALANCE_ENGINE_ASSETS_DIR) / "shaders");
+    if (!result) {
+        std::cerr << result.error() << '\n';
         return 1;
     }
+    return 0;
 }

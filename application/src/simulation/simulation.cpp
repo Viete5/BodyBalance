@@ -2,96 +2,104 @@
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
-#include <utility>
 
 namespace balance::simulation {
 
-Simulation::Simulation(const engine::physics::WorldSettings& settings) {
-    restart(settings);
-}
-
-void Simulation::restart() {
-    restart(world().settings());
-}
-
-void Simulation::restart(engine::physics::WorldSettings settings) {
-    auto next = std::make_unique<engine::physics::PhysicsWorld>(settings);
+std::expected<void, std::string> Simulation::initialize(engine::physics::WorldSettings settings) {
+    if (live_world && world().native().IsLocked()) {
+        return std::unexpected("Перезапуск доступен только между шагами");
+    }
+    auto next = engine::physics::PhysicsWorld::create(settings);
+    if (!next) return std::unexpected(next.error());
     b2BodyDef platform;
     platform.position.Set(0, -0.18f);
     b2FixtureDef surface;
-    surface.friction = 0.6f;
-    const auto platform_id = next->add_box(platform, {8, 0.18f}, surface);
+    surface.friction = 0.9f;
+    const auto floor = (*next)->add_box(platform, {8, 0.18f}, surface);
+    if (!floor) return std::unexpected(floor.error());
+    auto created = model::Human::create(**next);
+    if (!created) return std::unexpected(created.error());
 
-    b2BodyDef probe;
-    probe.type = b2_dynamicBody;
-    probe.position.Set(0, 3.4f);
-    probe.angle = 0.15f;
-    b2FixtureDef material;
-    material.density = 1;
-    material.friction = 0.6f;
-    const auto probe_id = next->add_box(probe, {0.5f, 0.45f}, material);
+    auto initial = control::BalanceAnalyzer::analyze(**next, *created);
+    if (!initial) return std::unexpected(initial.error());
 
-    // Заменяем мир после создания обоих тел и сбрасываем состояние предыдущего запуска.
-    live_world = std::move(next);
-    support_body = platform_id;
-    probe_body = probe_id;
+    // Заменяем мир только после успешной сборки всей модели.
+    person = std::make_unique<model::Human>(std::move(*created));
+    live_world = std::move(*next);
+    support_body = *floor;
+    balance = *initial;
+    ticks_remaining = 0;
+    selected = control::Action::Stand;
     remaining_time = 0;
-    external_effects.clear();
-    step_requested = false;
-    ++world_revision;
+    is_running = false;
+    return {};
 }
 
-engine::physics::PhysicsWorld& Simulation::world() { return *live_world; }
-const engine::physics::PhysicsWorld& Simulation::world() const { return *live_world; }
-
-void Simulation::set_running(bool running) {
-    is_running = running;
-    if (running) {
-        step_requested = false;
-    }
+std::expected<void, std::string> Simulation::restart() {
+    if (!live_world) return std::unexpected("Симуляция не инициализирована");
+    return initialize(world().settings());
 }
 
-void Simulation::request_step() {
-    if (!is_running) {
-        step_requested = true;
-    }
+std::expected<void, std::string> Simulation::push(float impulse) {
+    if (!live_world) return std::unexpected("Симуляция не инициализирована");
+    if (!std::isfinite(impulse)) return std::unexpected("Некорректный импульс");
+    auto torso = world().body(human().body_id(model::BodyPartType::Torso));
+    if (!torso) return std::unexpected(torso.error());
+    if (world().native().IsLocked()) return std::unexpected("Толчок доступен только между шагами");
+    (*torso)->ApplyLinearImpulseToCenter({impulse, 0}, true);
+    ticks_remaining = 0;
+    return refresh_state();
 }
 
-void Simulation::set_speed(double speed) {
-    if (!std::isfinite(speed) || speed <= 0 || speed > 4) {
-        throw std::invalid_argument("Simulation speed must be in (0, 4]");
+std::expected<void, std::string> Simulation::step() {
+    if (!live_world) return std::unexpected("Симуляция не инициализирована");
+    if (world().native().IsLocked()) return std::unexpected("Физический шаг уже выполняется");
+    if (!balance.fallen && ticks_remaining == 0) {
+        auto choice = control::BalanceController::choose(world(), human());
+        if (!choice) return std::unexpected(choice.error());
+        selected = *choice;
+        ticks_remaining = control::BalanceController::decision_interval;
     }
-    playback_speed = speed;
+    if (!balance.fallen) {
+        auto result = control::JointController::apply(world(), human(), selected);
+        if (!result) return result;
+        --ticks_remaining;
+    }
+    world().step();
+    return refresh_state();
 }
 
-int Simulation::consume_time(double elapsed_seconds) {
-    if (!std::isfinite(elapsed_seconds) || elapsed_seconds <= 0) {
-        return 0;
+std::expected<void, std::string> Simulation::refresh_state() {
+    auto current = control::BalanceAnalyzer::analyze(world(), human());
+    if (!current) return std::unexpected(current.error());
+    // После падения сохраняем пассивный режим до перезапуска.
+    current->fallen |= balance.fallen;
+    if (current->fallen && !balance.fallen) {
+        for (int i = 0; i < world().joint_count(); ++i) {
+            auto joint = world().joint(i);
+            if (!joint) return std::unexpected(joint.error());
+            (*joint)->EnableMotor(false);
+        }
     }
-    constexpr double max_ticks_per_frame = 8;
+    balance = *current;
+    return {};
+}
+
+std::expected<void, std::string> Simulation::advance(double elapsed_seconds) {
+    if (!live_world) return std::unexpected("Симуляция не инициализирована");
+    if (world().native().IsLocked()) return std::unexpected("Физический шаг уже выполняется");
+    if (!std::isfinite(elapsed_seconds) || elapsed_seconds < 0) {
+        return std::unexpected("Время кадра должно быть конечным и неотрицательным");
+    }
+    if (!is_running) return {};
     const double dt = world().settings().step_seconds;
-    // Сохраняем дробный остаток времени и отбрасываем шаги сверх лимита кадра.
-    remaining_time += std::min(elapsed_seconds, 0.25) * playback_speed;
+    remaining_time += std::min(elapsed_seconds, 0.25);
     const double due = std::floor(remaining_time / dt + 1e-10);
     remaining_time = std::max(0.0, remaining_time - due * dt);
-    return static_cast<int>(std::min(due, max_ticks_per_frame));
-}
-
-void Simulation::advance(double elapsed_seconds) {
-    const int steps = is_running ? consume_time(elapsed_seconds) : (step_requested ? 1 : 0);
-    step_requested = false;
-    for (int i = 0; i < steps; ++i) {
-        external_effects.apply_before_step(world());
-        world().step();
+    for (int i = 0; i < std::min(8.0, due); ++i) {
+        if (auto result = step(); !result) return result;
     }
+    return {};
 }
-
-EffectId Simulation::schedule(const EffectCommand& command) {
-    return external_effects.schedule(world(), command);
-}
-
-bool Simulation::cancel_effect(EffectId id) { return external_effects.cancel(id); }
-void Simulation::clear_effects() { external_effects.clear(); }
 
 }  // namespace balance::simulation

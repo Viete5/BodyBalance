@@ -1,6 +1,9 @@
 #ifndef WINDOW_HPP
 #define WINDOW_HPP
 
+#include <expected>
+#include <string>
+
 struct GLFWwindow;
 
 namespace engine::platform {
@@ -12,8 +15,9 @@ public:
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
 
-    bool create(const char* title = "", unsigned int scr_width = 800, unsigned int scr_height = 600);
-    void destroy();
+    // После ошибки инициализацию можно повторить. Рабочее окно сохраняется при повторном вызове.
+    std::expected<void, std::string>
+    create(const char* title = "", unsigned int scr_width = 800, unsigned int scr_height = 600);
 
     bool should_close() const;
     void set_should_close(bool value);
@@ -22,8 +26,7 @@ public:
     unsigned int get_height() const;
     unsigned int get_framebuffer_width() const;
     unsigned int get_framebuffer_height() const;
-    float get_aspect_ratio() const;
-    void resize(int width, int height);
+    std::expected<void, std::string> resize(int width, int height);
     void set_swap_interval(int interval);
     void wait_events(double seconds) const;
 
@@ -31,14 +34,16 @@ public:
 
     bool get_is_fullscreen() const;
 
-    void toggle_fullscreen();
-    void set_cursor_disabled(bool value);
-    void update_framebuffer_size();
+    std::expected<void, std::string> toggle_fullscreen();
 
     void swap_buffers();
     void poll_events();
 private:
+    void destroy() noexcept;
+    void update_framebuffer_size();
+
     GLFWwindow* window = nullptr;
+    bool glfw_initialized = false;
     unsigned int window_width = 0;
     unsigned int window_height = 0;
     bool is_fullscreen = false;
@@ -50,7 +55,6 @@ private:
 
     unsigned int framebuffer_width = 0;
     unsigned int framebuffer_height = 0;
-    bool glfw_initialized = false;
 };
 
 } // engine::platform

@@ -1,40 +1,28 @@
 #include "graphics/opengl/GLVertexBuffer.hpp"
 
+#include <limits>
+
 namespace engine::graphics::opengl {
 
-VBO::VBO(const void* vertices, std::size_t size, GLenum usage) {
+std::expected<void, std::string> VBO::initialize() {
+    if (id) return std::unexpected(std::string("VBO уже создан"));
     glGenBuffers(1, &id);
-    glBindBuffer(GL_ARRAY_BUFFER, id);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(size), vertices, usage);
-}
-
-VBO::VBO() {
-    glGenBuffers(1, &id);
-}
-
-VBO::VBO(VBO&& other) noexcept
-    : id(other.id) {
-    other.id = 0;
-}
-
-VBO& VBO::operator=(VBO&& other) noexcept{
-    if (&other == this) {
-        return *this;
+    const auto error = glGetError();
+    if (!id || error != GL_NO_ERROR) {
+        reset();
+        return std::unexpected("Не удалось создать VBO (OpenGL " + std::to_string(error) + ")");
     }
-
-    if (id != 0) {
-        glDeleteBuffers(1, &id);
-    }
-
-    id = other.id;
-    other.id = 0;
-
-    return *this;
+    return {};
 }
 
 VBO::~VBO() {
-    if (id != 0) {
+    reset();
+}
+
+void VBO::reset() noexcept {
+    if (id) {
         glDeleteBuffers(1, &id);
+        id = 0;
     }
 }
 
@@ -46,9 +34,16 @@ void VBO::unbind() const{
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void VBO::set_data(const void* vertices, std::size_t size, GLenum usage) const {
+std::expected<void, std::string> VBO::set_data(const void* vertices, std::size_t size, GLenum usage) const {
+    if (size > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max())) {
+        return std::unexpected(std::string("Слишком большой буфер"));
+    }
     bind();
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(size), vertices, usage);
+    if (auto error = glGetError(); error != GL_NO_ERROR) {
+        return std::unexpected("Ошибка загрузки VBO (OpenGL " + std::to_string(error) + ")");
+    }
+    return {};
 }
 
 } // namespace engine::graphics::opengl

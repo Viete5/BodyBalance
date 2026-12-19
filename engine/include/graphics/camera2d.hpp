@@ -1,5 +1,5 @@
-#ifndef CAMERA_HPP
-#define CAMERA_HPP
+#ifndef CAMERA2D_HPP
+#define CAMERA2D_HPP
 
 #include <array>
 
@@ -36,4 +36,4 @@ private:
 
 }  // namespace engine::graphics
 
-#endif // CAMERA_HPP
+#endif // CAMERA2D_HPP
