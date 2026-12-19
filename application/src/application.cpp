@@ -1,6 +1,8 @@
 #include "application.hpp"
 #include "core/time.hpp"
 
+#include <algorithm>
+
 namespace balance {
 
 std::expected<void, std::string> Application::run(const std::filesystem::path& shaders) {
@@ -44,6 +46,8 @@ std::expected<void, std::string> Application::run(const std::filesystem::path& s
 
 std::expected<void, std::string> Application::update(ui::Command command, double elapsed) {
     using enum ui::Command;
+    constexpr float tilt_step = 5.f * b2_pi / 180.f;
+    constexpr float ui_max_tilt = 15.f * b2_pi / 180.f;
     switch (command) {
         case Toggle: simulation.set_running(!simulation.running()); break;
         case Step: return simulation.step();
@@ -54,6 +58,23 @@ std::expected<void, std::string> Application::update(ui::Command command, double
         case PushRight:
             if (auto result = simulation.push(command == PushLeft ? -20.f : 20.f); !result) return result;
             break;
+        case TiltLeft:
+        case TiltZero:
+        case TiltRight: {
+            const float target = command == TiltZero
+                ? 0.f
+                : std::clamp(simulation.target_platform_angle() + (command == TiltLeft ? -tilt_step : tilt_step),
+                             -ui_max_tilt, ui_max_tilt);
+            if (auto result = simulation.set_platform_angle(target); !result) return result;
+            break;
+        }
+        case Depth1:
+        case Depth2:
+        case Depth3: {
+            const int depth = command == Depth1 ? 1 : (command == Depth2 ? 2 : 3);
+            if (auto result = simulation.set_search_depth(depth); !result) return result;
+            break;
+        }
         case None: break;
     }
     return simulation.advance(elapsed);

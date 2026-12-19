@@ -1,6 +1,9 @@
 #ifndef BINARY_SEARCH_TREE_BASE_HPP
 #define BINARY_SEARCH_TREE_BASE_HPP
 
+#include <expected>
+#include <string>
+
 #include <cstddef>
 #include <ostream>
 #include <string>
@@ -56,7 +59,7 @@ protected:
     void clear(Node* node) const;
     Node* find_node(Node* node, const T& data) const;
     bool same_nodes(const Node* first, const Node* second) const;
-    void map_nodes(Node* node, BinarySearchTreeBase<T>* result, Transform transform) const;
+    std::expected<void, std::string> map_nodes(Node* node, BinarySearchTreeBase<T>* result, Transform transform) const;
     void where_nodes(Node* node, BinarySearchTreeBase<T>* result, Predicate predicate) const;
     template <typename Y>
     void reduce_nodes(Node* node, Y& result, Reducer<Y> function) const;
@@ -71,16 +74,16 @@ public:
     BinarySearchTreeBase(BinarySearchTreeBase&& other) noexcept;
     BinarySearchTreeBase& operator=(BinarySearchTreeBase&& other) noexcept;
 
-    virtual void add(const T& data) = 0;
+    virtual std::expected<void, std::string> add(const T& data) = 0;
     virtual void remove(const T& data) = 0;
     virtual BinarySearchTreeBase* create_empty() const = 0;
     virtual BinarySearchTreeBase* copy() const = 0;
 
-    T& get(const T& data);
-    const T& get(const T& data) const;
-    BinarySearchTreeBase* get_subtree(const T& root_value) const;
-    const T& top() const;
-    T extract_top();
+    std::expected<T*, std::string> get(const T& data);
+    std::expected<const T*, std::string> get(const T& data) const;
+    std::expected<BinarySearchTreeBase*, std::string> get_subtree(const T& root_value) const;
+    std::expected<const T*, std::string> top() const;
+    std::expected<T, std::string> extract_top();
     bool contains(const T& data) const;
     bool contains_subtree(const BinarySearchTreeBase& subtree) const;
     bool contains_key(const T& data) const;
@@ -88,13 +91,13 @@ public:
     bool is_empty() const;
     void clear();
     
-    BinarySearchTreeBase* map(Transform transform) const;
-    BinarySearchTreeBase* where(Predicate predicate) const;
+    std::expected<BinarySearchTreeBase*, std::string> map(Transform transform) const;
+    std::expected<BinarySearchTreeBase*, std::string> where(Predicate predicate) const;
     template <typename Y>
-    Y reduce(Reducer<Y> function, const Y& initial) const;
-    std::string to_string(StringConverter converter) const;
-    void traverse(Visit visit, Traversal traversal = traverse_lkp<T>) const;
-    void print_structure(std::ostream& out, StringConverter converter, std::size_t max_depth = 3) const;
+    std::expected<Y, std::string> reduce(Reducer<Y> function, const Y& initial) const;
+    std::expected<std::string, std::string> to_string(StringConverter converter) const;
+    std::expected<void, std::string> traverse(Visit visit, Traversal traversal = traverse_lkp<T>) const;
+    std::expected<void, std::string> print_structure(std::ostream& out, StringConverter converter, std::size_t max_depth = 3) const;
 };
 
 #include "BinarySearchTreeBase.tpp"

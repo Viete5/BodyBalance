@@ -1,6 +1,6 @@
 #include "BalancedTree.hpp"
 
-#include <stdexcept>
+#include <memory>
 #include "../../Sequence/mutable_array_sequence.h"
 
 template <typename T>
@@ -81,7 +81,8 @@ BalancedTree<T>::BalancedTree(Comparator compare)
     : BinarySearchTreeBase<T>(compare) {}
     
 template <typename T>
-void BalancedTree<T>::add(const T& value) {
+std::expected<void, std::string> BalancedTree<T>::add(const T& value) {
+    if (!compare) return std::unexpected("Не задана функция сравнения");
     mutable_array_sequence<Node**> path;
 
     Node** temp = &root;
@@ -91,16 +92,17 @@ void BalancedTree<T>::add(const T& value) {
         int result = compare(value, (*temp)->data);
         if (result > 0) temp = &(*temp)->right;
         else if (result < 0) temp = &(*temp)->left;
-        else throw std::runtime_error("Value already exists");
+        else return std::unexpected("Значение уже существует");
     }
 
     (*temp) = new Node(value);
     ++size;
 
     for (int i = path.get_length()-1; i >= 0;--i) {
-        *path[i] = balance(*path[i]);
+        *path.at_unchecked(i) = balance(*path.at_unchecked(i));
     }
 
+    return {};
 }
 
 template <typename T>
@@ -141,7 +143,7 @@ void BalancedTree<T>::remove(const T& value) {
         *replacement_ptr = replacement->right;
 
         for (int i = path.get_length() - 1; i >= main_path_length; --i) {
-            *path[i] = balance(*path[i]);
+            *path.at_unchecked(i) = balance(*path.at_unchecked(i));
         }
 
         replacement->left = removed->left;
@@ -153,7 +155,7 @@ void BalancedTree<T>::remove(const T& value) {
     --size;
 
     for (int i = main_path_length - 1; i >= 0;--i) {
-        *path[i] = balance(*path[i]);
+        *path.at_unchecked(i) = balance(*path.at_unchecked(i));
     }
 }
 

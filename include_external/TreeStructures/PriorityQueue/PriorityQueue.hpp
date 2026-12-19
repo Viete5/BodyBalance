@@ -1,6 +1,9 @@
 #ifndef PRIORITY_QUEUE_HPP
 #define PRIORITY_QUEUE_HPP
 
+#include <expected>
+#include <string>
+
 #include <cstddef>
 #include "../Abstract/IPriorityQueueStorage.hpp"
 
@@ -24,19 +27,19 @@ public:
     PriorityQueue(PriorityQueue&& other) noexcept;
     PriorityQueue& operator=(PriorityQueue&& other) noexcept;
 
-    void push(const T& value);
-    const T& top() const;
-    T pop();
+    std::expected<void, std::string> push(const T& value);
+    std::expected<const T*, std::string> top() const;
+    std::expected<T, std::string> pop();
 
     bool contains(const T& value) const;
     bool empty() const;
     std::size_t get_size() const;
     void clear();
 
-    PriorityQueue map(Transform transform) const;
-    PriorityQueue where(Predicate predicate) const;
+    std::expected<PriorityQueue, std::string> map(Transform transform) const;
+    std::expected<PriorityQueue, std::string> where(Predicate predicate) const;
     template <typename Y>
-    Y reduce(Reducer<Y> function, const Y& initial) const;
+    std::expected<Y, std::string> reduce(Reducer<Y> function, const Y& initial) const;
 };
 
 #include "PriorityQueue.tpp"

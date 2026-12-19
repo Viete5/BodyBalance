@@ -1,6 +1,9 @@
 #ifndef BINARY_HEAP_STORAGE_HPP
 #define BINARY_HEAP_STORAGE_HPP
 
+#include <expected>
+#include <string>
+
 #include "../Abstract/IPriorityQueueStorage.hpp"
 #include "../BinaryHeap/BinaryHeap.hpp"
 
@@ -24,9 +27,9 @@ public:
     BinaryHeapStorage(BinaryHeapStorage&& other) = default;
     BinaryHeapStorage& operator=(BinaryHeapStorage&& other) = default;
 
-    void add(const T& value) override;
-    const T& top() const override;
-    T extract_top() override;
+    std::expected<void, std::string> add(const T& value) override;
+    std::expected<const T*, std::string> top() const override;
+    std::expected<T, std::string> extract_top() override;
 
     bool contains(const T& value) const override;
     bool is_empty() const override;
@@ -34,8 +37,8 @@ public:
     void clear() override;
 
     BinaryHeapStorage* copy() const override;
-    BinaryHeapStorage* map(Transform transform) const override;
-    BinaryHeapStorage* where(Predicate predicate) const override;
+    std::expected<IPriorityQueueStorage<T>*, std::string> map(Transform transform) const override;
+    std::expected<IPriorityQueueStorage<T>*, std::string> where(Predicate predicate) const override;
 };
 
 #include "BinaryHeapStorage.tpp"

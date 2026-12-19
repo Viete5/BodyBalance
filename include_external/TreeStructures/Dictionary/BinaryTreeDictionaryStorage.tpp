@@ -1,16 +1,11 @@
 #include "BinaryTreeDictionaryStorage.hpp"
 
-#include <stdexcept>
+#include <memory>
 
 template <typename Key, typename Value>
 BinaryTreeDictionaryStorage<Key, Value>::BinaryTreeDictionaryStorage(
     BinarySearchTreeBase<Pair>* tree, Comparator compare)
     : compare(compare), tree(tree) {
-    if (!tree) throw std::invalid_argument("Tree must not be null");
-    if (!compare) {
-        delete tree;
-        throw std::invalid_argument("Comparator must not be null");
-    }
 }
 
 template <typename Key, typename Value>
@@ -55,32 +50,36 @@ BinaryTreeDictionaryStorage<Key, Value>::operator=(BinaryTreeDictionaryStorage&&
 }
 
 template <typename Key, typename Value>
-void BinaryTreeDictionaryStorage<Key, Value>::add(const Key& key, const Value& value) {
-    if (!tree) throw std::runtime_error("Storage has no tree");
-    tree->add(Pair(key, value, compare));
+std::expected<void, std::string> BinaryTreeDictionaryStorage<Key, Value>::add(const Key& key, const Value& value) {
+    if (!tree || !compare) return std::unexpected("Не задано дерево или функция сравнения");
+    return tree->add(Pair(key, value, compare));
 }
 
 template <typename Key, typename Value>
 void BinaryTreeDictionaryStorage<Key, Value>::remove(const Key& key) {
-    if (tree) tree->remove(Pair(key, compare));
+    if (tree && compare) tree->remove(Pair(key, compare));
 }
 
 template <typename Key, typename Value>
-Value& BinaryTreeDictionaryStorage<Key, Value>::get(const Key& key) {
-    if (!tree) throw std::runtime_error("Storage has no tree");
-    return tree->get(Pair(key, compare)).value;
+std::expected<Value*, std::string> BinaryTreeDictionaryStorage<Key, Value>::get(const Key& key) {
+    if (!tree || !compare) return std::unexpected("Не задано дерево или функция сравнения");
+    auto pair = tree->get(Pair(key, compare));
+    if (!pair) return std::unexpected(pair.error());
+    return &(*pair)->value;
 }
 
 template <typename Key, typename Value>
-const Value& BinaryTreeDictionaryStorage<Key, Value>::get(const Key& key) const {
-    if (!tree) throw std::runtime_error("Storage has no tree");
+std::expected<const Value*, std::string> BinaryTreeDictionaryStorage<Key, Value>::get(const Key& key) const {
+    if (!tree || !compare) return std::unexpected("Не задано дерево или функция сравнения");
     const BinarySearchTreeBase<Pair>* const_tree = tree;
-    return const_tree->get(Pair(key, compare)).value;
+    auto pair = const_tree->get(Pair(key, compare));
+    if (!pair) return std::unexpected(pair.error());
+    return &(*pair)->value;
 }
 
 template <typename Key, typename Value>
 bool BinaryTreeDictionaryStorage<Key, Value>::contains_key(const Key& key) const {
-    return tree && tree->contains(Pair(key, compare));
+    return tree && compare && tree->contains(Pair(key, compare));
 }
 
 template <typename Key, typename Value>
@@ -99,21 +98,16 @@ void BinaryTreeDictionaryStorage<Key, Value>::clear() {
 }
 
 template <typename Key, typename Value>
-void BinaryTreeDictionaryStorage<Key, Value>::traverse(Visit visit) const {
-    if (!visit) throw std::invalid_argument("Visitor must not be null");
-    if (!tree) return;
-
-    BinarySearchTreeBase<Pair>* copy = tree->copy();
-    try {
-        while (!copy->is_empty()) {
-            Pair pair = copy->extract_top();
-            visit(pair.key, pair.value);
-        }
-    } catch (...) {
-        delete copy;
-        throw;
+std::expected<void, std::string> BinaryTreeDictionaryStorage<Key, Value>::traverse(Visit visit) const {
+    if (!visit) return std::unexpected("Не задана функция обхода");
+    if (!tree || !compare) return std::unexpected("Не задано дерево или функция сравнения");
+    std::unique_ptr<BinarySearchTreeBase<Pair>> copy(tree->copy());
+    while (!copy->is_empty()) {
+        auto pair = copy->extract_top();
+        if (!pair) return std::unexpected(pair.error());
+        visit(pair->key, pair->value);
     }
-    delete copy;
+    return {};
 }
 
 template <typename Key, typename Value>

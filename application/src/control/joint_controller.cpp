@@ -7,33 +7,85 @@ namespace balance::control {
 std::expected<void, std::string> JointController::apply(
     engine::physics::PhysicsWorld& world, const model::Human& human, Action action) {
     using Axis = model::JointType;
-    float lean = 0, bend = 0, arms = 0, shift = 0;
+    float lean = 0.f, bend = 0.f, arms = 0.f, shift = 0.f, slope = 0.f;
+    float left_extra_bend = 0.f, right_extra_bend = 0.f;
     switch (action) {
-        case Action::Stand: break;
-        case Action::LeanLeft: lean = -0.18f; break;
-        case Action::LeanRight: lean = 0.18f; break;
-        case Action::Squat: bend = 0.22f; break;
-        case Action::ArmsLeft: arms = -0.65f; break;
-        case Action::ArmsRight: arms = 0.65f; break;
-        case Action::ShiftLeft: shift = -0.09f; break;
-        case Action::ShiftRight: shift = 0.09f; break;
+        case Action::Stand:
+            break;
+        case Action::LeanLeft:
+            lean = -0.18f;
+            break;
+        case Action::LeanRight:
+            lean = 0.18f;
+            break;
+        case Action::Squat:
+            bend = 0.22f;
+            break;
+        case Action::DeepSquat:
+            bend = 0.42f;
+            break;
+        case Action::ArmsLeft:
+            arms = -0.65f;
+            break;
+        case Action::ArmsRight:
+            arms = 0.65f;
+            break;
+        case Action::ShiftLeft:
+            shift = -0.09f;
+            break;
+        case Action::ShiftRight:
+            shift = 0.09f;
+            break;
+        case Action::SlopeLeft:
+            // Левый край платформы выше: стопы повернуты по часовой стрелке, левая нога согнута для компенсации высоты.
+            slope = -0.15f;
+            bend = 0.04f;
+            left_extra_bend = 0.24f;
+            break;
+        case Action::SlopeRight:
+            // Правый край платформы выше: стопы повернуты против часовой стрелки, правая нога согнута для компенсации высоты.
+            slope = 0.15f;
+            bend = 0.04f;
+            right_extra_bend = 0.24f;
+            break;
+        case Action::CounterLeft:
+            lean = -0.26f;
+            bend = 0.24f;
+            arms = -0.85f;
+            shift = -0.11f;
+            break;
+        case Action::CounterRight:
+            lean = 0.26f;
+            bend = 0.24f;
+            arms = 0.85f;
+            shift = 0.11f;
+            break;
     }
 
-    // Все цели — отклонения от исходной стойки. При приседании стопы остаются горизонтальными.
-    const float hip = lean + bend - shift;
-    const float ankle = bend + shift;
+    // Все цели — отклонения от исходной стойки.
+    // Сумма отклонений ankle + knee + hip задаёт наклон корпуса относительно стоп.
+    const float left_bend = bend + left_extra_bend;
+    const float right_bend = bend + right_extra_bend;
     struct Target { Axis axis; float offset; };
     const Target targets[] = {
-        {Axis::Neck, lean}, {Axis::LeftShoulder, arms}, {Axis::RightShoulder, arms},
-        {Axis::LeftElbow, 0}, {Axis::RightElbow, 0}, {Axis::LeftHip, hip}, {Axis::RightHip, hip},
-        {Axis::LeftKnee, -2 * bend}, {Axis::RightKnee, -2 * bend},
-        {Axis::LeftAnkle, ankle}, {Axis::RightAnkle, ankle}
+        {Axis::Neck, lean},
+        {Axis::LeftShoulder, arms},
+        {Axis::RightShoulder, arms},
+        {Axis::LeftElbow, 0.f},
+        {Axis::RightElbow, 0.f},
+        {Axis::LeftHip, lean + left_bend - shift},
+        {Axis::RightHip, lean + right_bend - shift},
+        {Axis::LeftKnee, -2.f * left_bend},
+        {Axis::RightKnee, -2.f * right_bend},
+        {Axis::LeftAnkle, slope + left_bend + shift},
+        {Axis::RightAnkle, slope + right_bend + shift}
     };
     for (const auto& target : targets) {
-        const auto& motor = human.motor(target.axis);
-        auto joint = world.joint(motor.id);
+        auto motor = human.motor(target.axis);
+        if (!motor) return std::unexpected(motor.error());
+        auto joint = world.joint((*motor)->id);
         if (!joint) return std::unexpected(joint.error());
-        drive(**joint, motor.rest_angle + target.offset);
+        drive(**joint, (*motor)->rest_angle + target.offset);
     }
     return {};
 }
@@ -41,9 +93,9 @@ std::expected<void, std::string> JointController::apply(
 void JointController::drive(b2RevoluteJoint& joint, float target) {
     target = std::clamp(target, joint.GetLowerLimit(), joint.GetUpperLimit());
     // Мотор Box2D сам ограничивает момент и отслеживает заданную скорость.
-    const float speed = 16.f * (target - joint.GetJointAngle());
+    const float speed = 10.f * (target - joint.GetJointAngle());
     joint.EnableMotor(true);
-    joint.SetMotorSpeed(std::clamp(speed, -5.f, 5.f));
+    joint.SetMotorSpeed(std::clamp(speed, -3.f, 3.f));
 }
 
 }  // namespace balance::control

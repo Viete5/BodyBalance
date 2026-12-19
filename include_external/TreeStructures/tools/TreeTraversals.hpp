@@ -65,7 +65,7 @@ void breadth_first_traversal(const typename BinarySearchTreeBase<T>::INode* root
     mutable_array_sequence<const typename BinarySearchTreeBase<T>::INode*> nodes;
     nodes.append(root);
     for (int i = 0; i < nodes.get_length(); ++i) {
-        const auto* node = nodes[i];
+        const auto* node = nodes.at_unchecked(i);
         visit(node->get_data());
         if (node->get_left()) nodes.append(node->get_left());
         if (node->get_right()) nodes.append(node->get_right());

@@ -1,6 +1,9 @@
 #ifndef DICTIONARY_HPP
 #define DICTIONARY_HPP
 
+#include <expected>
+#include <string>
+
 #include "../Abstract/IDictionaryStorage.hpp"
 
 template <typename Key, typename Value>
@@ -20,15 +23,15 @@ public:
     Dictionary(Dictionary&& other) noexcept;
     Dictionary& operator=(Dictionary&& other) noexcept;
 
-    void add(const Key& key, const Value& value);
+    std::expected<void, std::string> add(const Key& key, const Value& value);
     void remove(const Key& key);
-    Value& get(const Key& key);
-    const Value& get(const Key& key) const;
+    std::expected<Value*, std::string> get(const Key& key);
+    std::expected<const Value*, std::string> get(const Key& key) const;
     bool contains_key(const Key& key) const;
     std::size_t get_size() const;
     bool is_empty() const;
     void clear();
-    void traverse(Visit visit) const;
+    std::expected<void, std::string> traverse(Visit visit) const;
 };
 
 #include "Dictionary.tpp"

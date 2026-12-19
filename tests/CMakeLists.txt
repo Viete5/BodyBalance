@@ -3,7 +3,8 @@ target_link_libraries(bodybalance_tests PRIVATE bodybalance_core engine_core)
 enable_project_warnings(bodybalance_tests)
 
 foreach(test_name IN ITEMS world bodies contacts joints platform replay independence skeleton human passive human_replay
-                           analysis motor actions prediction simulation effects recovery camera)
+                           analysis motor actions prediction simulation effects recovery
+                           platform_tilt expanded_actions search_depth camera)
     add_test(NAME ${test_name} COMMAND bodybalance_tests ${test_name})
 endforeach()
 
@@ -25,3 +26,8 @@ void main() { pixel = vec4(vertexColor, 1.0); }
     add_test(NAME graphics COMMAND bodybalance_graphics_tests)
     set_tests_properties(graphics PROPERTIES LABELS graphics TIMEOUT 20)
 endif()
+
+add_executable(bodybalance_adt_tests adt_tests.cpp)
+target_include_directories(bodybalance_adt_tests PRIVATE ../include_external)
+enable_project_warnings(bodybalance_adt_tests)
+add_test(NAME adt COMMAND bodybalance_adt_tests)

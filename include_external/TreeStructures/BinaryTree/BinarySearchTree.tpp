@@ -1,6 +1,6 @@
 #include "BinarySearchTree.hpp"
 
-#include <stdexcept>
+#include <memory>
 
 template <typename T>
 BinarySearchTree<T>::BinarySearchTree()
@@ -12,7 +12,8 @@ BinarySearchTree<T>::BinarySearchTree(
     : BinarySearchTreeBase<T>(compare) {}
 
 template <typename T>
-void BinarySearchTree<T>::add(const T& new_value) {
+std::expected<void, std::string> BinarySearchTree<T>::add(const T& new_value) {
+    if (!compare) return std::unexpected("Не задана функция сравнения");
     Node** current = &root;
 
     while (*current) {
@@ -20,11 +21,12 @@ void BinarySearchTree<T>::add(const T& new_value) {
 
         if (result < 0) current = &(*current)->left;
         else if (result > 0) current = &(*current)->right;
-        else throw std::runtime_error("Value already exists");
+        else return std::unexpected("Значение уже существует");
     }
 
     *current = new Node(new_value);
     ++size;
+    return {};
 }
 
 template <typename T>

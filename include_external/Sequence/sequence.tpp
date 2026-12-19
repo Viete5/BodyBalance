@@ -1,72 +1,67 @@
 #include "sequence.h"
-#include <stdexcept>
-
+#include <memory>
 
 template <typename T>
-sequence<T>* sequence<T>::slice(int index, int count, const sequence<T>* seq) const {
-    int len = this->get_length();
-    
-    int actual_index = (index < 0) ? (len + index) : index;
-    if (actual_index < 0 || actual_index >= len) {
-        throw std::out_of_range("Index out of range");
+std::expected<sequence<T>*, std::string> sequence<T>::slice(int index, int count, const sequence<T>* seq) const {
+    const int length = get_length();
+    const int start = index < 0 ? length + index : index;
+    if (start < 0 || start >= length) return std::unexpected("Индекс вне последовательности");
+    if (count < 0) return std::unexpected("Количество элементов не может быть отрицательным");
+
+    std::unique_ptr<sequence<T>> result(create_empty());
+    auto append = [&](const T& item) {
+        auto* next = result->append(item);
+        if (next != result.get()) result.reset(next);
+    };
+    std::unique_ptr<IEnumerator<T>> it(get_enumerator());
+    for (int i = 0; i < start && it->move_next(); ++i) {
+        auto item = it->get_current();
+        if (!item) return std::unexpected(item.error());
+        append(**item);
     }
-    if (count < 0) {
-        throw std::invalid_argument("Count cannot be negative");
-    }
-
-    sequence<T>* result = this->create_empty();
-
-    IEnumerator<T>* it = this->get_enumerator();
-    for (int i = 0; i < actual_index && it->move_next(); ++i) result = result->append(it->get_current());
-
-    if (seq != nullptr) {
-        IEnumerator<T>* it_s = seq->get_enumerator();
-        while (it_s->move_next()) {
-            result = result->append(it_s->get_current());
+    if (seq) {
+        std::unique_ptr<IEnumerator<T>> inserted(seq->get_enumerator());
+        while (inserted->move_next()) {
+            auto item = inserted->get_current();
+            if (!item) return std::unexpected(item.error());
+            append(**item);
         }
-        delete it_s;
     }
-
     for (int i = 0; i < count && it->move_next(); ++i) {}
-
     while (it->move_next()) {
-        result = result->append(it->get_current());
+        auto item = it->get_current();
+        if (!item) return std::unexpected(item.error());
+        append(**item);
     }
-
-    delete it;
-    return result;
+    return result.release();
 }
 
-
 template <typename T>
-sequence<T>* sequence<T>::where(bool (*where_func)(const T&)) const {
-    sequence<T>* result = this->create_empty();
-    IEnumerator<T>* it = this->get_enumerator();
-
+std::expected<sequence<T>*, std::string> sequence<T>::where(bool (*predicate)(const T&)) const {
+    if (!predicate) return std::unexpected("Не задано условие отбора");
+    std::unique_ptr<sequence<T>> result(create_empty());
+    std::unique_ptr<IEnumerator<T>> it(get_enumerator());
     while (it->move_next()) {
-        const T& item = it->get_current();
-        if (where_func(item)) {
-            result = result->append(item);
+        auto item = it->get_current();
+        if (!item) return std::unexpected(item.error());
+        if (predicate(**item)) {
+            auto* next = result->append(**item);
+            if (next != result.get()) result.reset(next);
         }
     }
-
-    delete it;
-    return result;
+    return result.release();
 }
 
 template <typename T>
-int sequence<T>::find(bool (*find_func)(const T&)) const {
-    IEnumerator<T>* it = this->get_enumerator();
+std::expected<int, std::string> sequence<T>::find(bool (*predicate)(const T&)) const {
+    if (!predicate) return std::unexpected("Не задано условие поиска");
+    std::unique_ptr<IEnumerator<T>> it(get_enumerator());
     int index = 0;
-
     while (it->move_next()) {
-        if (find_func(it->get_current())) {
-            delete it;
-            return index;
-        }
-        index++;
+        auto item = it->get_current();
+        if (!item) return std::unexpected(item.error());
+        if (predicate(**item)) return index;
+        ++index;
     }
-
-    delete it;
     return -1;
 }

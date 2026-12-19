@@ -1,188 +1,130 @@
 #include "array_sequence.h"
-#include <stdexcept>
+#include <memory>
+#include "linked_list.h"
 
 template <typename T>
-array_sequence<T>::array_sequence(const T* items, int count) {
-    this->items = new dynamic_array<T>(items, count);
+array_sequence<T>::array_sequence(const T* source, int count) : items(source, count) {}
+
+template <typename T>
+array_sequence<T>::array_sequence() : items(0) {}
+
+template <typename T>
+array_sequence<T>::array_sequence(int count) : items(count) {}
+
+template <typename T>
+array_sequence<T>::array_sequence(const array_sequence<T>& other) : items(other.items) {}
+
+template <typename T>
+std::expected<const T*, std::string> array_sequence<T>::get_first() const {
+    return items[0];
 }
 
 template <typename T>
-array_sequence<T>::array_sequence() {
-    items = new dynamic_array<T>(0);
-}
-
-template <typename T>
-array_sequence<T>::array_sequence(int count) {
-    items = new dynamic_array<T>(count);
-}
-
-template <typename T>
-array_sequence<T>::array_sequence(const array_sequence<T> &array_seq) {
-    items = new dynamic_array<T>((*array_seq.items));
-}
-
-template <typename T>
-array_sequence<T>& array_sequence<T>::operator=(const array_sequence<T> &array_seq) {
-    if (this == &array_seq) return *this;
-
-    dynamic_array<T>* new_items = new dynamic_array<T>(*array_seq.items);
-    delete items;
-    items = new_items;
-
-    return *this;
-}
-
-template <typename T>
-array_sequence<T>::array_sequence(array_sequence<T>&& array_seq) {
-    dynamic_array<T>* empty = new dynamic_array<T>(0);
-    items = array_seq.items;
-    array_seq.items = empty;
-}
-
-template <typename T>
-array_sequence<T>& array_sequence<T>::operator=(array_sequence<T>&& array_seq) {
-    if (this == &array_seq) return *this;
-
-    dynamic_array<T>* empty = new dynamic_array<T>(0);
-    delete items;
-    items = array_seq.items;
-    array_seq.items = empty;
-
-    return *this;
-}
-
-template <typename T>
-array_sequence<T>::~array_sequence() {
-    delete items;
-}
-
-
-template <typename T>
-const T& array_sequence<T>::get_first() const {
-    if (get_length() == 0) throw std::out_of_range("IndexOutOfRange");
-    return (*items)[0];
-}
-
-template <typename T>
-const T& array_sequence<T>::get_last() const {
-    if (get_length() == 0) throw std::out_of_range("IndexOutOfRange");
-    return (*items)[items->get_size()-1];
-}
-
-template <typename T>
-T& array_sequence<T>::operator[](int index) {
-    if (index >= get_length() || index < 0) throw std::out_of_range("IndexOutOfRange");
-    return (*items)[index];
-}
-
-template <typename T>
-const T& array_sequence<T>::operator[](int index) const {
-    if (index >= get_length() || index < 0) throw std::out_of_range("IndexOutOfRange");
-    return (*items)[index];
+std::expected<const T*, std::string> array_sequence<T>::get_last() const {
+    return items[get_length() - 1];
 }
 
 template <typename T>
 int array_sequence<T>::get_length() const {
-    return items->get_size();
+    return items.get_size();
 }
 
 template <typename T>
-T array_sequence<T>::pop() {
-    T value = get_last();
-    items->resize(get_length()-1);
+IEnumerator<T>* array_sequence<T>::get_enumerator() const {
+    return items.get_enumerator();
+}
+
+template <typename T>
+std::expected<T*, std::string> array_sequence<T>::operator[](int index) {
+    return items[index];
+}
+
+template <typename T>
+std::expected<const T*, std::string> array_sequence<T>::operator[](int index) const {
+    return items[index];
+}
+
+template <typename T>
+std::expected<T, std::string> array_sequence<T>::pop() {
+    auto last = get_last();
+    if (!last) return std::unexpected(last.error());
+    T value = **last;
+    auto resized = items.resize(get_length() - 1);
+    if (!resized) return std::unexpected(resized.error());
     return value;
 }
 
 template <typename T>
-sequence<T>* array_sequence<T>::get_subsequence(int start_index, int end_index) const {
-    if (start_index < 0 || end_index < start_index || end_index >= get_length()) 
-        throw std::out_of_range("IndexOutOfRange");
-
-    sequence<T> *result = create_empty();
-
-    for (int i = start_index; i < end_index; ++i) {
-        sequence<T> *old_ptr = result;
-        result = result->append((*this->items)[i]);
-        if (result != old_ptr) {
-            delete old_ptr;
-        }
-    }
-
-    return result;
+std::expected<sequence<T>*, std::string> array_sequence<T>::get_subsequence(int start_index, int end_index) const {
+    if (start_index < 0 || end_index < start_index || end_index > get_length())
+        return std::unexpected("Диапазон вне последовательности");
+    std::unique_ptr<array_sequence<T>> result(create_empty());
+    for (int i = start_index; i < end_index; ++i) result->append(at_unchecked(i));
+    return result.release();
 }
-
 
 template <typename T>
 sequence<T>* array_sequence<T>::append(const T& item) {
-    array_sequence<T> *new_sequence = instance();
-
-    int new_size = new_sequence->items->get_size()+1;
-    new_sequence->items->resize(new_size);
-
-    new_sequence->items->set(new_sequence->items->get_size()-1, item);
-
-    return new_sequence;
+    T value(item);
+    auto* result = instance();
+    std::unique_ptr<array_sequence<T>> owner(result == this ? nullptr : result);
+    const int length = result->get_length();
+    result->items.resize(length + 1);
+    result->at_unchecked(length) = value;
+    owner.release();
+    return result;
 }
 
 template <typename T>
 sequence<T>* array_sequence<T>::prepend(const T& item) {
-    array_sequence<T> *new_sequence = instance();
-
-    int new_size = new_sequence->items->get_size()+1;
-    new_sequence->items->resize(new_size);
-
-    for (int i=new_size-1; i>0;--i) {
-        new_sequence->items->set(i, (*new_sequence->items)[i-1]);
-    }
-    new_sequence->items->set(0, item);
-
-    return new_sequence;
+    T value(item);
+    auto* result = instance();
+    std::unique_ptr<array_sequence<T>> owner(result == this ? nullptr : result);
+    const int length = result->get_length();
+    result->items.resize(length + 1);
+    for (int i = length; i > 0; --i)
+        result->at_unchecked(i) = result->at_unchecked(i - 1);
+    result->at_unchecked(0) = value;
+    owner.release();
+    return result;
 }
 
 template <typename T>
-sequence<T>* array_sequence<T>::insert_at(const T& item, int index) {
-    if (index > get_length() || index < 0) throw std::out_of_range("IndexOutOfRange");
-
-    array_sequence<T> *new_sequence = instance();
-
-    int new_size = new_sequence->items->get_size()+1;
-    new_sequence->items->resize(new_size);
-
-    for (int i=new_size-1; i>index;--i) {
-        new_sequence->items->set(i, (*new_sequence->items)[i-1]);
-    }
-    new_sequence->items->set(index, item);
-
-    return new_sequence;
+std::expected<sequence<T>*, std::string> array_sequence<T>::insert_at(const T& item, int index) {
+    if (index < 0 || index > get_length()) return std::unexpected("Индекс вне последовательности");
+    T value(item);
+    auto* result = instance();
+    std::unique_ptr<array_sequence<T>> owner(result == this ? nullptr : result);
+    const int length = result->get_length();
+    result->items.resize(length + 1);
+    for (int i = length; i > index; --i)
+        result->at_unchecked(i) = result->at_unchecked(i - 1);
+    result->at_unchecked(index) = value;
+    owner.release();
+    return result;
 }
 
 template <typename T>
-sequence<T>* array_sequence<T>::concat(const sequence<T>* arr) {
-    array_sequence<T>* new_sequence = instance();
-
-    if (!arr || arr->get_length() == 0) {
-        return new_sequence;
-    }
-
-    int old_size = new_sequence->get_length();
-    int additional_size = arr->get_length();
-    new_sequence->items->resize(old_size + additional_size);
-
-    IEnumerator<T>* it = arr->get_enumerator();
-    int i = old_size;
-    
+std::expected<sequence<T>*, std::string> array_sequence<T>::concat(const sequence<T>* other) {
+    if (!other) return std::unexpected("Отсутствует последовательность");
+    std::unique_ptr<IEnumerator<T>> it(other->get_enumerator());
+    // Читаем исходные элементы до изменения, в том числе при concat(this).
+    linked_list<T> values;
     while (it->move_next()) {
-        new_sequence->items->set(i, it->get_current());
-        i++;
+        auto item = it->get_current();
+        if (!item) return std::unexpected(item.error());
+        values.append(**item);
     }
-
-    delete it;
-    return new_sequence;
-}
-
-
-
-template <typename T>
-IEnumerator<T>* array_sequence<T>::get_enumerator() const {
-    return this->items->get_enumerator();
+    auto* result = instance();
+    std::unique_ptr<array_sequence<T>> owner(result == this ? nullptr : result);
+    it.reset(values.get_enumerator());
+    while (it->move_next()) {
+        auto item = it->get_current();
+        if (!item) return std::unexpected(item.error());
+        const int length = result->get_length();
+        result->items.resize(length + 1);
+        result->at_unchecked(length) = **item;
+    }
+    owner.release();
+    return result;
 }

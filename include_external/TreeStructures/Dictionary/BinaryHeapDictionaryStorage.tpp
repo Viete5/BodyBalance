@@ -1,37 +1,43 @@
 #include "BinaryHeapDictionaryStorage.hpp"
 
-#include <stdexcept>
+#include <memory>
 
 template <typename Key, typename Value>
 BinaryHeapDictionaryStorage<Key, Value>::BinaryHeapDictionaryStorage(Comparator compare)
     : compare(compare), heap() {
-    if (!compare) throw std::invalid_argument("Comparator must not be null");
 }
 
 template <typename Key, typename Value>
-void BinaryHeapDictionaryStorage<Key, Value>::add(const Key& key, const Value& value) {
-    if (contains_key(key)) throw std::runtime_error("Value already exists");
-    heap.add(Pair(key, value, compare));
+std::expected<void, std::string> BinaryHeapDictionaryStorage<Key, Value>::add(const Key& key, const Value& value) {
+    if (!compare) return std::unexpected("Не задана функция сравнения");
+    if (contains_key(key)) return std::unexpected("Значение уже существует");
+    return heap.add(Pair(key, value, compare));
 }
 
 template <typename Key, typename Value>
 void BinaryHeapDictionaryStorage<Key, Value>::remove(const Key& key) {
-    heap.remove(Pair(key, compare));
+    if (compare) heap.remove(Pair(key, compare));
 }
 
 template <typename Key, typename Value>
-Value& BinaryHeapDictionaryStorage<Key, Value>::get(const Key& key) {
-    return heap.get(Pair(key, compare)).value;
+std::expected<Value*, std::string> BinaryHeapDictionaryStorage<Key, Value>::get(const Key& key) {
+    if (!compare) return std::unexpected("Не задана функция сравнения");
+    auto pair = heap.get(Pair(key, compare));
+    if (!pair) return std::unexpected(pair.error());
+    return &(*pair)->value;
 }
 
 template <typename Key, typename Value>
-const Value& BinaryHeapDictionaryStorage<Key, Value>::get(const Key& key) const {
-    return heap.get(Pair(key, compare)).value;
+std::expected<const Value*, std::string> BinaryHeapDictionaryStorage<Key, Value>::get(const Key& key) const {
+    if (!compare) return std::unexpected("Не задана функция сравнения");
+    auto pair = heap.get(Pair(key, compare));
+    if (!pair) return std::unexpected(pair.error());
+    return &(*pair)->value;
 }
 
 template <typename Key, typename Value>
 bool BinaryHeapDictionaryStorage<Key, Value>::contains_key(const Key& key) const {
-    return heap.contains(Pair(key, compare));
+    return compare && heap.contains(Pair(key, compare));
 }
 
 template <typename Key, typename Value>
@@ -50,14 +56,16 @@ void BinaryHeapDictionaryStorage<Key, Value>::clear() {
 }
 
 template <typename Key, typename Value>
-void BinaryHeapDictionaryStorage<Key, Value>::traverse(Visit visit) const {
-    if (!visit) throw std::invalid_argument("Visitor must not be null");
+std::expected<void, std::string> BinaryHeapDictionaryStorage<Key, Value>::traverse(Visit visit) const {
+    if (!visit) return std::unexpected("Не задана функция обхода");
 
     BinaryHeap<Pair> copy(heap);
     while (!copy.is_empty()) {
-        Pair pair = copy.extract_top();
-        visit(pair.key, pair.value);
+        auto pair = copy.extract_top();
+        if (!pair) return std::unexpected(pair.error());
+        visit(pair->key, pair->value);
     }
+    return {};
 }
 
 template <typename Key, typename Value>

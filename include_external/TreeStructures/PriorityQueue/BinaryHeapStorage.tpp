@@ -11,17 +11,17 @@ BinaryHeapStorage<T>::BinaryHeapStorage(Comparator compare)
     : heap(compare) {}
 
 template <typename T>
-void BinaryHeapStorage<T>::add(const T& value) {
-    heap.add(value);
+std::expected<void, std::string> BinaryHeapStorage<T>::add(const T& value) {
+    return heap.add(value);
 }
 
 template <typename T>
-const T& BinaryHeapStorage<T>::top() const {
+std::expected<const T*, std::string> BinaryHeapStorage<T>::top() const {
     return heap.top();
 }
 
 template <typename T>
-T BinaryHeapStorage<T>::extract_top() {
+std::expected<T, std::string> BinaryHeapStorage<T>::extract_top() {
     return heap.extract_top();
 }
 
@@ -51,11 +51,15 @@ BinaryHeapStorage<T>* BinaryHeapStorage<T>::copy() const {
 }
 
 template <typename T>
-BinaryHeapStorage<T>* BinaryHeapStorage<T>::map(Transform transform) const {
-    return new BinaryHeapStorage<T>(heap.map(transform));
+std::expected<IPriorityQueueStorage<T>*, std::string> BinaryHeapStorage<T>::map(Transform transform) const {
+    auto mapped = heap.map(transform);
+    if (!mapped) return std::unexpected(mapped.error());
+    return new BinaryHeapStorage<T>(std::move(*mapped));
 }
 
 template <typename T>
-BinaryHeapStorage<T>* BinaryHeapStorage<T>::where(Predicate predicate) const {
-    return new BinaryHeapStorage<T>(heap.where(predicate));
+std::expected<IPriorityQueueStorage<T>*, std::string> BinaryHeapStorage<T>::where(Predicate predicate) const {
+    auto filtered = heap.where(predicate);
+    if (!filtered) return std::unexpected(filtered.error());
+    return new BinaryHeapStorage<T>(std::move(*filtered));
 }

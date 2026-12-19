@@ -1,12 +1,14 @@
 #ifndef IENUMERATOR_H
 #define IENUMERATOR_H
 
+#include <expected>
+#include <string>
 
 template <typename T>
 class IEnumerator {
 public:
     virtual bool move_next() = 0;
-    virtual const T& get_current() const = 0;
+    virtual std::expected<const T*, std::string> get_current() const = 0;
     virtual ~IEnumerator() {}
 };
 

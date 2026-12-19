@@ -221,7 +221,7 @@ void test_contacts() {
     const auto points = world.contact_points();
     require(points.get_length() > 0, "ground has contact points");
     for (int i = 0; i < points.get_length(); ++i) {
-        const auto& point = points[i];
+        const auto& point = points.at_unchecked(i);
         require((point.body_a == &body_at(world, floor) && point.body_b == &body_at(world, solid)) ||
                 (point.body_b == &body_at(world, floor) && point.body_a == &body_at(world, solid)),
                 "contact references the correct pair");
@@ -412,9 +412,9 @@ void test_independence() {
     Simulation simulation;
     must(simulation.initialize());
     const auto ground = simulation.platform_id();
-    const auto torso = simulation.human().body_id(balance::model::BodyPartType::Torso);
+    const auto torso = must(simulation.human().body_id(balance::model::BodyPartType::Torso));
     auto& world = simulation.world();
-    require(world.body_count() == 13 && world.joint_count() == 11 && body_at(world, ground).GetType() == b2_staticBody &&
+    require(world.body_count() == 13 && world.joint_count() == 11 && body_at(world, ground).GetType() == b2_kinematicBody &&
             body_at(world, torso).GetType() == b2_dynamicBody, "main scene has a floor and a human");
     const auto initial = body_at(world, torso).GetPosition();
     run_ticks(world, 240);
@@ -446,7 +446,7 @@ void test_independence() {
     require(control->ticks() == 253 && body_at(*control, torso).GetPosition().IsValid() &&
             control->contact_points().get_length() > 0, "copy survives destruction of source world");
     require(simulation.world().ticks() == 0, "restart resets physical time");
-    const auto rebuilt = simulation.human().body_id(balance::model::BodyPartType::Torso);
+    const auto rebuilt = must(simulation.human().body_id(balance::model::BodyPartType::Torso));
     near(body_at(simulation.world(), rebuilt).GetPosition().y, initial.y, 1e-6, "restart rebuilds the scene");
 }
 
@@ -462,37 +462,37 @@ void test_skeleton() {
     require(graph.get_vertex_count() == 12 && graph.get_edge_count() == 11 && graph.is_tree(),
             "connected acyclic anatomy");
     auto path = must(graph.find_path(Part::Torso, Part::LeftFoot));
-    require(path.get_length() == 4 && path[0] == Part::Torso && path[1] == Part::LeftThigh &&
-            path[2] == Part::LeftShin && path[3] == Part::LeftFoot, "left leg chain");
+    require(path.get_length() == 4 && path.at_unchecked(0) == Part::Torso && path.at_unchecked(1) == Part::LeftThigh &&
+            path.at_unchecked(2) == Part::LeftShin && path.at_unchecked(3) == Part::LeftFoot, "left leg chain");
     require(must(graph.get_degree(Part::Torso)) == 5, "torso branches");
     const auto& vertices = graph.get_vertices();
     mutable_array_sequence<JointId> seen;
     for (int i = 0; i < vertices.get_length(); ++i) {
-        auto neighbors = must(graph.get_neighbors(vertices[i]));
+        auto neighbors = must(graph.get_neighbors(vertices.at_unchecked(i)));
         for (int j = 0; j < neighbors.get_length(); ++j) {
-            const auto& edge = neighbors[j].weight;
-            if (edge.parent != vertices[i]) continue;
-            const auto id = human.joint_id(edge.type);
+            const auto& edge = neighbors.at_unchecked(j).weight;
+            if (edge.parent != vertices.at_unchecked(i)) continue;
+            const auto id = must(human.joint_id(edge.type));
             auto& joint = joint_at(simulation.world(), id);
             require(must(graph.get_edge_weight(edge.child, edge.parent)).type == edge.type, "undirected identity");
-            require(joint.GetBodyA() == &body_at(simulation.world(), human.body_id(edge.parent)) &&
-                    joint.GetBodyB() == &body_at(simulation.world(), human.body_id(edge.child)), "joint orientation");
+            require(joint.GetBodyA() == &body_at(simulation.world(), must(human.body_id(edge.parent))) &&
+                    joint.GetBodyB() == &body_at(simulation.world(), must(human.body_id(edge.child))), "joint orientation");
             require(!joint.IsMotorEnabled() && joint.IsLimitEnabled() && !joint.GetCollideConnected(),
                     "passive constrained joint");
             near((joint.GetAnchorA() - joint.GetAnchorB()).Length(), 0, 1e-6, "coincident anchors");
             require(joint.GetJointAngle() >= edge.lower && joint.GetJointAngle() <= edge.upper, "initial limits");
             near(joint.GetMaxMotorTorque(), edge.torque, 0, "torque cap");
-            for (int k = 0; k < seen.get_length(); ++k) require(seen[k] != id, "unique joints");
+            for (int k = 0; k < seen.get_length(); ++k) require(seen.at_unchecked(k) != id, "unique joints");
             seen.append(id);
         }
     }
     require(seen.get_length() == 11, "one joint per edge");
     for (auto knee : {Axis::LeftKnee, Axis::RightKnee}) {
-        auto& joint = joint_at(simulation.world(), human.joint_id(knee));
+        auto& joint = joint_at(simulation.world(), must(human.joint_id(knee)));
         require(joint.GetJointAngle() < 0 && joint.GetUpperLimit() == 0, "negative knee flexion");
     }
     for (auto elbow : {Axis::LeftElbow, Axis::RightElbow}) {
-        auto& joint = joint_at(simulation.world(), human.joint_id(elbow));
+        auto& joint = joint_at(simulation.world(), must(human.joint_id(elbow)));
         require(joint.GetJointAngle() > 0 && joint.GetLowerLimit() == 0, "positive elbow flexion");
     }
 }
@@ -504,9 +504,9 @@ void test_human() {
     const auto& vertices = person.graph().get_vertices();
     double total = 0;
     for (int i = 0; i < vertices.get_length(); ++i) {
-        const auto type = vertices[i];
-        const auto& part = person.part(type);
-        const auto& body = body_at(simulation.world(), person.body_id(type));
+        const auto type = vertices.at_unchecked(i);
+        const auto& part = *must(person.part(type));
+        const auto& body = body_at(simulation.world(), must(person.body_id(type)));
         require(body.GetMass() > 0 && body.GetInertia() > 0 && part.width > 0 && part.height > 0 &&
                 body.GetPosition().IsValid() && body.GetWorldCenter().IsValid() &&
                 body.GetLinearVelocity().Length() == 0 && body.GetAngularVelocity() == 0, "valid initial body");
@@ -529,7 +529,7 @@ void test_passive() {
     must(simulation.initialize());
     auto& world = simulation.world();
     const auto& human = simulation.human();
-    const auto& head = body_at(world, human.body_id(Part::Head));
+    const auto& head = body_at(world, must(human.body_id(Part::Head)));
     const auto initial = head.GetPosition();
     bool left = false, right = false, other = false;
     float gap = 0, violation = 0;
@@ -542,8 +542,8 @@ void test_passive() {
             const auto* floor = &body_at(world, simulation.platform_id());
             require(a == floor || b == floor, "no self collision");
             const auto* touching = a == floor ? b : a;
-            if (touching == &body_at(world, human.body_id(Part::LeftFoot))) left = true;
-            else if (touching == &body_at(world, human.body_id(Part::RightFoot))) right = true;
+            if (touching == &body_at(world, must(human.body_id(Part::LeftFoot)))) left = true;
+            else if (touching == &body_at(world, must(human.body_id(Part::RightFoot)))) right = true;
             else other = true;
         }
         for (JointId j = 0; j < world.joint_count(); ++j) {
@@ -563,10 +563,10 @@ void test_passive() {
     auto person = must(balance::model::Human::create(free));
     free.step();
     const auto contacts = free.contact_points();
-    require(contacts.get_length() > 0 && (contacts[0].body_a == &body_at(free, crate) ||
-            contacts[0].body_b == &body_at(free, crate)), "external object contacts");
-    const auto torso = person.body_id(Part::Torso);
-    const auto thigh = person.body_id(Part::LeftThigh);
+    require(contacts.get_length() > 0 && (contacts.at_unchecked(0).body_a == &body_at(free, crate) ||
+            contacts.at_unchecked(0).body_b == &body_at(free, crate)), "external object contacts");
+    const auto torso = must(person.body_id(Part::Torso));
+    const auto thigh = must(person.body_id(Part::LeftThigh));
     auto control = must(free.copy());
     body_at(free, torso).ApplyLinearImpulseToCenter({10, 0}, true);
     free.step();
@@ -582,7 +582,7 @@ void test_human_replay() {
     must(simulation.initialize(settings));
     auto& world = simulation.world();
     const auto& human = simulation.human();
-    const auto elbow = human.joint_id(Axis::LeftElbow);
+    const auto elbow = must(human.joint_id(Axis::LeftElbow));
     auto& motor = joint_at(world, elbow);
 
     motor.EnableMotor(true);
@@ -633,7 +633,7 @@ void test_human_replay() {
     settings.warm_starting = false;
     Simulation cold;
     must(cold.initialize(settings));
-    auto& cold_motor = joint_at(cold.world(), cold.human().joint_id(Axis::LeftElbow));
+    auto& cold_motor = joint_at(cold.world(), must(cold.human().joint_id(Axis::LeftElbow)));
     cold_motor.EnableMotor(true);
     cold_motor.SetMotorSpeed(1.5f);
     cold_motor.SetMaxMotorTorque(12);
@@ -648,20 +648,26 @@ void test_analysis() {
     must(sim.initialize());
     auto& world = sim.world();
     const auto& human = sim.human();
+    const auto platform = sim.platform_id();
     PhysicsWorld empty;
-    expect_error(BalanceAnalyzer::analyze(empty, human), "Неизвестное тело", "foreign world");
-    auto start = must(BalanceAnalyzer::analyze(world, human));
+    expect_error(BalanceAnalyzer::analyze(empty, human, platform), "Неизвестное тело", "foreign world");
+    auto start = must(BalanceAnalyzer::analyze(world, human, platform));
     require(!start.supported() && !start.fallen && start.center.y > 0.8f, "no invented initial contacts");
     run_ticks(world, 4);
-    auto standing = must(BalanceAnalyzer::analyze(world, human));
+    auto standing = must(BalanceAnalyzer::analyze(world, human, platform));
     require(standing.contacts.get_length() >= 2 && standing.left < -0.2f && standing.right > 0.2f &&
-            standing.margin > 0.2f && !standing.fallen, "support from floor contacts");
+            standing.margin > 0.2f && standing.left_foot_contact && standing.right_foot_contact &&
+            standing.com_height > 0.7f && !standing.fallen, "support from floor contacts");
+    near(standing.center_projection.x, standing.center.x, 1e-5, "vertical CoM projection on flat platform");
+    near(standing.center_projection.y, 0.0, 1e-5, "flat platform projection height");
     must(sim.push(15));
-    auto moving = must(BalanceAnalyzer::analyze(world, human));
+    auto moving = must(BalanceAnalyzer::analyze(world, human, platform));
     near(moving.velocity.x - standing.velocity.x, 15.0 / 75, 1e-6, "mass-weighted velocity");
     near((moving.center - standing.center).Length(), 0, 1e-7, "impulse does not move center directly");
+    require(moving.xcom_x > moving.center.x + 0.05f && moving.xcom_margin < moving.margin,
+            "XCoM shifts ahead in push direction");
     run_ticks(world, 480);
-    require(must(BalanceAnalyzer::analyze(world, human)).fallen, "fallen torso detected");
+    require(must(BalanceAnalyzer::analyze(world, human, platform)).fallen, "fallen torso detected");
 }
 
 void test_motor() {
@@ -691,13 +697,13 @@ void test_actions() {
             must(JointController::apply(world, human, action));
             world.step();
         }
-        return must(BalanceAnalyzer::analyze(world, human));
+        return must(BalanceAnalyzer::analyze(world, human, sim.platform_id()));
     };
     auto standing = perform(Action::Stand, 600);
     std::cout << "standing " << standing.center.x << " " << standing.center.y << " "
               << standing.torso_angle << " " << standing.margin << std::endl;
     require(standing.supported() && !standing.fallen && standing.margin > 0.1f, "motorized stance");
-    const auto knee = human.joint_id(Axis::LeftKnee);
+    const auto knee = must(human.joint_id(Axis::LeftKnee));
     auto squat = perform(Action::Squat, 40);
     require(squat.center.y < standing.center.y && joint_at(world, knee).GetJointAngle() < -0.3f,
             "squat bends legs and lowers center");
@@ -716,9 +722,9 @@ void test_prediction() {
     }
     must(sim.push(18));
     const auto before = must(world.copy());
-    const auto lean = must(Predictor::predict(world, human, Action::LeanLeft));
-    const auto stand = must(Predictor::predict(world, human, Action::Stand));
-    const auto repeat = must(Predictor::predict(world, human, Action::LeanLeft));
+    const auto lean = must(Predictor::predict(world, human, sim.platform_id(), Action::LeanLeft));
+    const auto stand = must(Predictor::predict(world, human, sim.platform_id(), Action::Stand));
+    const auto repeat = must(Predictor::predict(world, human, sim.platform_id(), Action::LeanLeft));
     near((lean.center - repeat.center).Length(), 0, 1e-6, "identical forecasts");
     require(std::abs(lean.torso_angle - stand.torso_angle) > 0.02f, "distinct action forecasts");
     Error drift;
@@ -728,7 +734,7 @@ void test_prediction() {
         must(JointController::apply(world, human, Action::LeanLeft));
         world.step();
     }
-    auto actual = must(BalanceAnalyzer::analyze(world, human));
+    auto actual = must(BalanceAnalyzer::analyze(world, human, sim.platform_id()));
     std::cout << "forecast center error " << (lean.center - actual.center).Length() << " m\n";
     require((lean.center - actual.center).Length() < 0.01f, "short contact prediction agrees with execution");
 }
@@ -838,7 +844,7 @@ void test_recovery() {
                 std::abs(b.torso_angle) > 0.05f) last_unstable = i;
             if (i > 360) {
                 max_speed = std::max(max_speed, std::abs(b.velocity.x));
-                const auto reference = must(BalanceAnalyzer::analyze(fixed.world(), fixed.human()));
+                const auto reference = must(BalanceAnalyzer::analyze(fixed.world(), fixed.human(), fixed.platform_id()));
                 fixed_speed = std::max(fixed_speed, std::abs(reference.velocity.x));
             }
         }
@@ -853,6 +859,131 @@ void test_recovery() {
     require(sim.state().fallen, "strong impulse can cause a real fall");
     for (int i = 0; i < sim.world().joint_count(); ++i)
         require(!joint_at(sim.world(), i).IsMotorEnabled(), "motors off after fall");
+}
+
+void test_platform_tilt() {
+    using namespace balance::control;
+    Simulation sim;
+    expect_error(sim.set_platform_angle(0.1f), "Симуляция не инициализирована", "tilt before init");
+    must(sim.initialize());
+    expect_error(sim.set_platform_angle(NAN), "Некорректный угол платформы", "NaN tilt rejected");
+    expect_error(sim.set_platform_angle(Simulation::max_platform_angle + 0.05f),
+                 "Угол платформы выходит за допустимые пределы", "excess tilt rejected");
+
+    for (float target_deg : {8.f, -8.f}) {
+        must(sim.restart());
+        near(sim.platform_angle(), 0.0, 1e-6, "restart resets platform angle");
+        near(sim.target_platform_angle(), 0.0, 1e-6, "restart resets platform target");
+        for (int i = 0; i < 60; ++i) must(sim.step());
+        const float target = target_deg * b2_pi / 180.f;
+        must(sim.set_platform_angle(target));
+        near(sim.target_platform_angle(), target, 1e-6, "target angle recorded");
+        for (int i = 0; i < 420; ++i) {
+            must(sim.step());
+            require(!sim.state().fallen, "human stays upright on tilted platform");
+        }
+        near(sim.platform_angle(), target, 0.01, "platform reached target angle");
+        const auto& s = sim.state();
+        require(s.supported() && s.left_foot_contact && s.right_foot_contact && s.margin > 0.f && s.com_height > 0.6f,
+                "valid support on tilted platform");
+        const auto& platform = body_at(sim.world(), sim.platform_id());
+        const b2Vec2 proj_local = platform.GetLocalPoint(s.center_projection);
+        near(proj_local.y, Simulation::platform_half_height, 1e-4, "projection lies on tilted top face");
+        const float slope = std::tan(sim.platform_angle());
+        near((s.support_right.y - s.support_left.y) - slope * (s.support_right.x - s.support_left.x),
+             0.0, 0.02, "support endpoints follow tilted surface");
+        std::cout << "tilt " << target_deg << " deg: angle " << (sim.platform_angle() * 180.f / b2_pi)
+                  << " deg, margin " << s.margin << " m, xcom_margin " << s.xcom_margin << " m\n";
+    }
+
+    must(sim.push(100.f));
+    for (int i = 0; i < 360; ++i) must(sim.step());
+    require(sim.state().fallen, "fall detected on tilted platform");
+}
+
+void test_expanded_actions() {
+    using namespace balance::control;
+    constexpr auto& actions = JointController::all_actions;
+    require(actions.size() == 13, "thirteen actions registered");
+    for (std::size_t i = 0; i < actions.size(); ++i) {
+        for (std::size_t j = i + 1; j < actions.size(); ++j) {
+            require(actions[i] != actions[j], "unique actions in list");
+        }
+    }
+
+    Simulation sim;
+    must(sim.initialize());
+    auto& world = sim.world();
+    const auto& human = sim.human();
+    auto settle = [&](Action action, int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            must(JointController::apply(world, human, action));
+            world.step();
+        }
+        return must(BalanceAnalyzer::analyze(world, human, sim.platform_id()));
+    };
+
+    const auto stand = settle(Action::Stand, 120);
+    const auto squat = settle(Action::Squat, 90);
+    const auto deep = settle(Action::DeepSquat, 120);
+    require(deep.center.y < squat.center.y - 0.03f && squat.center.y < stand.center.y - 0.01f,
+            "deep squat lowers CoM below squat");
+
+    auto check_limits = [&](Action action) {
+        must(sim.restart());
+        auto& w = sim.world();
+        const auto& h = sim.human();
+        for (int i = 0; i < 40; ++i) {
+            must(JointController::apply(w, h, action));
+            w.step();
+        }
+        for (JointId j = 0; j < w.joint_count(); ++j) {
+            const auto& joint = joint_at(w, j);
+            const float angle = joint.GetJointAngle();
+            require(std::isfinite(angle) && angle >= joint.GetLowerLimit() - 0.06f &&
+                    angle <= joint.GetUpperLimit() + 0.06f, "action stays within joint limits");
+        }
+        return must(BalanceAnalyzer::analyze(w, h, sim.platform_id()));
+    };
+
+    const auto slope_l = check_limits(Action::SlopeLeft);
+    const auto slope_r = check_limits(Action::SlopeRight);
+    const auto counter_l = check_limits(Action::CounterLeft);
+    const auto counter_r = check_limits(Action::CounterRight);
+    require(std::abs(slope_l.center.x - slope_r.center.x) > 0.02f, "slope actions are asymmetric");
+    require(std::abs(counter_l.torso_angle - counter_r.torso_angle) > 0.05f, "counter actions oppose each other");
+}
+
+void test_search_depth() {
+    using namespace balance::control;
+    Simulation sim;
+    must(sim.initialize());
+    expect_error(sim.set_search_depth(0), "Глубина поиска должна быть от 1 до 3", "zero search depth");
+    expect_error(sim.set_search_depth(4), "Глубина поиска должна быть от 1 до 3", "excess search depth");
+    expect_error(BalanceController::choose(sim.world(), sim.human(), sim.platform_id(), Action::Stand, 0.f,
+                                           {.max_depth = 0}), "Глубина поиска должна быть не меньше 1", "bad depth");
+    expect_error(BalanceController::choose(sim.world(), sim.human(), sim.platform_id(), Action::Stand, 0.f,
+                                           {.step_ticks = 0}), "Длина шага поиска должна быть положительной", "bad ticks");
+    expect_error(BalanceController::choose(sim.world(), sim.human(), sim.platform_id(), Action::Stand, 0.f,
+                                           {.beam_width = 0}), "Ширина луча поиска должна быть положительной", "bad beam");
+
+    for (int i = 0; i < 60; ++i) must(sim.step());
+    must(sim.push(20.f));
+    const auto snapshot = must(sim.world().copy());
+    const SearchConfig cfg{.max_depth = 2, .step_ticks = 12, .beam_width = 3};
+    const auto first = must(BalanceController::choose(
+        sim.world(), sim.human(), sim.platform_id(), sim.action(), sim.target_platform_angle(), cfg));
+    const auto second = must(BalanceController::choose(
+        sim.world(), sim.human(), sim.platform_id(), sim.action(), sim.target_platform_angle(), cfg));
+    std::cout << "search depth=2 beam=3: nodes " << first.evaluated_nodes
+              << ", elapsed " << first.elapsed_ms << " ms, best_cost " << first.best_cost << '\n';
+    require(first.evaluated_nodes > static_cast<int>(JointController::all_actions.size()),
+            "multi-step search expands beyond depth 1");
+    require(first.action == second.action && first.evaluated_nodes == second.evaluated_nodes &&
+            std::abs(first.best_cost - second.best_cost) < 1e-6f, "deterministic search");
+    Error drift;
+    compare(sim.world(), *snapshot, drift);
+    require(drift.position < 1e-6 && drift.velocity < 1e-6, "search does not mutate source world");
 }
 
 void test_replay() {
@@ -959,6 +1090,9 @@ int main(int argc, char** argv) {
         else if (name == "simulation") test_simulation();
         else if (name == "effects") test_effects();
         else if (name == "recovery") test_recovery();
+        else if (name == "platform_tilt") test_platform_tilt();
+        else if (name == "expanded_actions") test_expanded_actions();
+        else if (name == "search_depth") test_search_depth();
         else if (name == "camera") test_camera();
         else {
             std::cerr << "Unknown test\n";

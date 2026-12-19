@@ -1,18 +1,20 @@
 #include "BinaryHeap.hpp"
 
-#include <stdexcept>
+#include <memory>
 #include <utility>
 
 template <typename T>
 BinaryHeap<T>::BinaryHeap(Comparator compare)
     : items(), size(0), compare(compare) {
-    if (!compare) throw std::invalid_argument("Comparator must not be null");
 }
 
 template <typename T>
 BinaryHeap<T>::BinaryHeap(T* array, std::size_t count, Comparator compare)
     : BinaryHeap(compare) {
-    if (!array && count != 0) throw std::invalid_argument("Array must not be null");
+    if (!compare || (!array && count != 0)) {
+        this->compare = nullptr;
+        return;
+    }
 
     for (std::size_t i = 0; i < count; ++i) {
         items.append(array[i]);
@@ -61,19 +63,18 @@ BinaryHeap<T>& BinaryHeap<T>::operator=(BinaryHeap&& other) {
 
 template <typename T>
 void BinaryHeap<T>::swap_items(std::size_t first, std::size_t second) {
-    if (first >= size || second >= size) throw std::out_of_range("Heap index out of range");
     if (first == second) return;
 
-    T temp = items[first];
-    items[first] = items[second];
-    items[second] = temp;
+    T temp = items.at_unchecked(first);
+    items.at_unchecked(first) = items.at_unchecked(second);
+    items.at_unchecked(second) = temp;
 }
 
 template <typename T>
 void BinaryHeap<T>::sift_up(std::size_t index) {
     if (index == 0) return;
     std::size_t parent_index = (index-1)/2;
-    int compare_result = compare(items[index],items[parent_index]);
+    int compare_result = compare(items.at_unchecked(index),items.at_unchecked(parent_index));
 
     if (compare_result >= 0) {
         return;
@@ -91,13 +92,13 @@ void BinaryHeap<T>::sift_down(std::size_t index) {
     if (left_child >= size) return;
 
     if (right_child < size) {
-        priority_child = compare(items[right_child], items[left_child]) < 0 ? right_child : left_child;
+        priority_child = compare(items.at_unchecked(right_child), items.at_unchecked(left_child)) < 0 ? right_child : left_child;
     }
     else {
         priority_child = left_child;
     }
 
-    int compare_result = compare(items[index],items[priority_child]);
+    int compare_result = compare(items.at_unchecked(index),items.at_unchecked(priority_child));
 
     if (compare_result <= 0) {
         return;
@@ -109,7 +110,7 @@ void BinaryHeap<T>::sift_down(std::size_t index) {
 template <typename T>
 std::size_t BinaryHeap<T>::find_index(const T& value) const {
     for (int i = 0; i < items.get_length(); ++i) {
-        if (items[i] == value) return i;
+        if (items.at_unchecked(i) == value) return i;
     }
     return size;
 }
@@ -118,17 +119,19 @@ template <typename T>
 bool BinaryHeap<T>::same_nodes(std::size_t index, const BinaryHeap& subtree, std::size_t subtree_index) const {
     if (index >= size && subtree_index >= subtree.size) return true;
     if (index >= size || subtree_index >= subtree.size) return false;
-    if (compare(items[index], subtree.items[subtree_index]) != 0) return false;
+    if (compare(items.at_unchecked(index), subtree.items.at_unchecked(subtree_index)) != 0) return false;
 
     return same_nodes(2*index+1, subtree, 2*subtree_index+1)
         && same_nodes(2*index+2, subtree, 2*subtree_index+2);
 }
 
 template <typename T>
-void BinaryHeap<T>::add(const T& value) {
+std::expected<void, std::string> BinaryHeap<T>::add(const T& value) {
+    if (!compare) return std::unexpected("Некорректные параметры кучи");
     items.append(value);
     ++size;
     sift_up(size-1);
+    return {};
 }
 
 template <typename T>
@@ -141,7 +144,7 @@ void BinaryHeap<T>::remove(const T& value) {
 
     if (index == size) return;
 
-    if (index > 0 && compare(items[index], items[(index-1)/2]) < 0) {
+    if (index > 0 && compare(items.at_unchecked(index), items.at_unchecked((index-1)/2)) < 0) {
         sift_up(index);
     }
     else {
@@ -151,55 +154,50 @@ void BinaryHeap<T>::remove(const T& value) {
 }
 
 template <typename T>
-T& BinaryHeap<T>::get(const T& value) {
+std::expected<T*, std::string> BinaryHeap<T>::get(const T& value) {
     std::size_t index = find_index(value);
-    if (index == size) throw std::runtime_error("Value is not in the heap");
-    return items[index];
+    if (index == size) return std::unexpected("Значение отсутствует в куче");
+    return &items.at_unchecked(index);
 }
 
 template <typename T>
-const T& BinaryHeap<T>::get(const T& value) const {
+std::expected<const T*, std::string> BinaryHeap<T>::get(const T& value) const {
     std::size_t index = find_index(value);
-    if (index == size) throw std::runtime_error("Value is not in the heap");
-    return items[index];
+    if (index == size) return std::unexpected("Значение отсутствует в куче");
+    return &items.at_unchecked(index);
 }
 
 template <typename T>
-BinaryHeap<T>* BinaryHeap<T>::get_subtree(const T& root_value) const {
+std::expected<BinaryHeap<T>*, std::string> BinaryHeap<T>::get_subtree(const T& root_value) const {
     std::size_t index = find_index(root_value);
-    if (index == size) throw std::runtime_error("Value is not in the heap");
+    if (index == size) return std::unexpected("Значение отсутствует в куче");
 
-    BinaryHeap<T>* result = new BinaryHeap<T>(compare);
-    try {
-        std::size_t first = index;
-        std::size_t last = index;
-        while (first < size) {
-            for (std::size_t i = first; i <= last && i < size; ++i) {
-                result->items.append(items[i]);
-                ++result->size;
-            }
-            first = 2*first+1;
-            last = 2*last+2;
+    std::unique_ptr<BinaryHeap<T>> result(new BinaryHeap<T>(compare));
+    std::size_t first = index;
+    std::size_t last = index;
+    while (first < size) {
+        for (std::size_t i = first; i <= last && i < size; ++i) {
+            result->items.append(items.at_unchecked(i));
+            ++result->size;
         }
-    } catch (...) {
-        delete result;
-        throw;
+        first = 2*first+1;
+        last = 2*last+2;
     }
-
-    return result;
+    return result.release();
 }
 
 template <typename T>
-const T& BinaryHeap<T>::top() const {
-    if (size == 0) throw std::runtime_error("Heap is empty");
-    return items[0];
+std::expected<const T*, std::string> BinaryHeap<T>::top() const {
+    if (size == 0) return std::unexpected("Куча пуста");
+    return &items.at_unchecked(0);
 }
 
 template <typename T>
-T BinaryHeap<T>::extract_top() {
-    if (size == 0) throw std::runtime_error("Heap is empty");
+std::expected<T, std::string> BinaryHeap<T>::extract_top() {
+    if (size == 0) return std::unexpected("Куча пуста");
     swap_items(0, size-1);
-    T removed_item = items.pop();
+    auto removed_item = items.pop();
+    if (!removed_item) return removed_item;
     --size;
 
     if (size > 1) {
@@ -245,35 +243,40 @@ BinaryHeap<T>* BinaryHeap<T>::copy() const {
 }
 
 template <typename T>
-BinaryHeap<T> BinaryHeap<T>::map(Transform transform) const {
+std::expected<BinaryHeap<T>, std::string> BinaryHeap<T>::map(Transform transform) const {
+    if (!compare) return std::unexpected("Некорректные параметры кучи");
     if (!transform) return *this;
 
     BinaryHeap<T> result(compare);
     for (std::size_t i = 0; i < size; ++i) {
-        result.add(transform(items[i]));
+        auto added = result.add(transform(items.at_unchecked(i)));
+        if (!added) return std::unexpected(added.error());
     }
 
     return result;
 }
 
 template <typename T>
-BinaryHeap<T> BinaryHeap<T>::where(Predicate predicate) const {
-    if (!predicate) throw std::invalid_argument("Predicate must not be null");
+std::expected<BinaryHeap<T>, std::string> BinaryHeap<T>::where(Predicate predicate) const {
+    if (!compare) return std::unexpected("Некорректные параметры кучи");
+    if (!predicate) return std::unexpected("Не задано условие отбора");
 
     BinaryHeap<T> result(compare);
     for (std::size_t i = 0; i < size; ++i) {
-        if (predicate(items[i])) result.add(items[i]);
+        if (!predicate(items.at_unchecked(i))) continue;
+        auto added = result.add(items.at_unchecked(i));
+        if (!added) return std::unexpected(added.error());
     }
 
     return result;
 }
 
 template <typename T>
-void BinaryHeap<T>::print_structure(
+std::expected<void, std::string> BinaryHeap<T>::print_structure(
     std::ostream& out, StringConverter converter, std::size_t max_depth) const {
-    if (!converter) throw std::invalid_argument("String converter must not be null");
-    if (max_depth > 5) throw std::invalid_argument("Maximum depth is 5");
-    if (is_empty()) { out << "[пусто]\n"; return; }
+    if (!converter) return std::unexpected("Не задано преобразование в строку");
+    if (max_depth > 5) return std::unexpected("Максимальная глубина равна 5");
+    if (is_empty()) { out << "[пусто]\n"; return {}; }
 
     mutable_array_sequence<mutable_array_sequence<std::string>> levels;
     std::size_t first = 0;
@@ -282,8 +285,8 @@ void BinaryHeap<T>::print_structure(
         mutable_array_sequence<std::string> values;
         for (std::size_t i = 0; i < count; ++i) values.append("");
         for (std::size_t i = 0; i < count && first + i < size; ++i) {
-            values[i] = converter(items[first + i]);
-            if (values[i].empty()) values[i] = "\"\"";
+            values.at_unchecked(i) = converter(items.at_unchecked(first + i));
+            if (values.at_unchecked(i).empty()) values.at_unchecked(i) = "\"\"";
         }
         levels.append(values);
         first += count;
@@ -291,4 +294,5 @@ void BinaryHeap<T>::print_structure(
     }
     print_tree_levels(out, levels);
     if (first < size) out << "... (ниже есть узлы)\n";
+    return {};
 }

@@ -1,11 +1,10 @@
 #include "Dictionary.hpp"
 
-#include <stdexcept>
+#include <memory>
 
 template <typename Key, typename Value>
 Dictionary<Key, Value>::Dictionary(IDictionaryStorage<Key, Value>* storage)
     : storage(storage) {
-    if (!storage) throw std::invalid_argument("Storage must not be null");
 }
 
 template <typename Key, typename Value>
@@ -46,9 +45,9 @@ Dictionary<Key, Value>& Dictionary<Key, Value>::operator=(Dictionary&& other) no
 }
 
 template <typename Key, typename Value>
-void Dictionary<Key, Value>::add(const Key& key, const Value& value) {
-    if (!storage) throw std::runtime_error("Dictionary has no storage");
-    storage->add(key, value);
+std::expected<void, std::string> Dictionary<Key, Value>::add(const Key& key, const Value& value) {
+    if (!storage) return std::unexpected("Хранилище словаря не задано");
+    return storage->add(key, value);
 }
 
 template <typename Key, typename Value>
@@ -57,14 +56,14 @@ void Dictionary<Key, Value>::remove(const Key& key) {
 }
 
 template <typename Key, typename Value>
-Value& Dictionary<Key, Value>::get(const Key& key) {
-    if (!storage) throw std::runtime_error("Dictionary has no storage");
+std::expected<Value*, std::string> Dictionary<Key, Value>::get(const Key& key) {
+    if (!storage) return std::unexpected("Хранилище словаря не задано");
     return storage->get(key);
 }
 
 template <typename Key, typename Value>
-const Value& Dictionary<Key, Value>::get(const Key& key) const {
-    if (!storage) throw std::runtime_error("Dictionary has no storage");
+std::expected<const Value*, std::string> Dictionary<Key, Value>::get(const Key& key) const {
+    if (!storage) return std::unexpected("Хранилище словаря не задано");
     const IDictionaryStorage<Key, Value>* const_storage = storage;
     return const_storage->get(key);
 }
@@ -90,7 +89,8 @@ void Dictionary<Key, Value>::clear() {
 }
 
 template <typename Key, typename Value>
-void Dictionary<Key, Value>::traverse(Visit visit) const {
-    if (!visit) throw std::invalid_argument("Visitor must not be null");
-    if (storage) storage->traverse(visit);
+std::expected<void, std::string> Dictionary<Key, Value>::traverse(Visit visit) const {
+    if (!visit) return std::unexpected("Не задана функция обхода");
+    if (!storage) return std::unexpected("Хранилище словаря не задано");
+    return storage->traverse(visit);
 }

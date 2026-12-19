@@ -1,11 +1,10 @@
 #include "PriorityQueue.hpp"
 
-#include <stdexcept>
+#include <memory>
 
 template <typename T>
 PriorityQueue<T>::PriorityQueue(IPriorityQueueStorage<T>* storage)
     : storage(storage) {
-    if (!storage) throw std::invalid_argument("Storage must not be null");
 }
 
 template <typename T>
@@ -46,20 +45,20 @@ PriorityQueue<T>& PriorityQueue<T>::operator=(PriorityQueue&& other) noexcept {
 }
 
 template <typename T>
-void PriorityQueue<T>::push(const T& value) {
-    if (!storage) throw std::runtime_error("Queue has no storage");
-    storage->add(value);
+std::expected<void, std::string> PriorityQueue<T>::push(const T& value) {
+    if (!storage) return std::unexpected("Хранилище очереди не задано");
+    return storage->add(value);
 }
 
 template <typename T>
-const T& PriorityQueue<T>::top() const {
-    if (empty()) throw std::runtime_error("Queue is empty");
+std::expected<const T*, std::string> PriorityQueue<T>::top() const {
+    if (empty()) return std::unexpected("Очередь пуста");
     return storage->top();
 }
 
 template <typename T>
-T PriorityQueue<T>::pop() {
-    if (empty()) throw std::runtime_error("Queue is empty");
+std::expected<T, std::string> PriorityQueue<T>::pop() {
+    if (empty()) return std::unexpected("Очередь пуста");
     return storage->extract_top();
 }
 
@@ -84,29 +83,34 @@ void PriorityQueue<T>::clear() {
 }
 
 template <typename T>
-PriorityQueue<T> PriorityQueue<T>::map(Transform transform) const {
-    if (!storage) return *this;
-    return PriorityQueue<T>(storage->map(transform));
+std::expected<PriorityQueue<T>, std::string> PriorityQueue<T>::map(Transform transform) const {
+    if (!storage) return std::unexpected("Хранилище очереди не задано");
+    auto mapped = storage->map(transform);
+    if (!mapped) return std::unexpected(mapped.error());
+    return PriorityQueue<T>(*mapped);
 }
 
 template <typename T>
-PriorityQueue<T> PriorityQueue<T>::where(Predicate predicate) const {
-    if (!predicate) throw std::invalid_argument("Predicate must not be null");
-    if (!storage) return *this;
-    return PriorityQueue<T>(storage->where(predicate));
+std::expected<PriorityQueue<T>, std::string> PriorityQueue<T>::where(Predicate predicate) const {
+    if (!predicate) return std::unexpected("Не задано условие отбора");
+    if (!storage) return std::unexpected("Хранилище очереди не задано");
+    auto filtered = storage->where(predicate);
+    if (!filtered) return std::unexpected(filtered.error());
+    return PriorityQueue<T>(*filtered);
 }
 
 template <typename T>
 template <typename Y>
-Y PriorityQueue<T>::reduce(Reducer<Y> function, const Y& initial) const {
-    if (!function) throw std::invalid_argument("Reducer must not be null");
+std::expected<Y, std::string> PriorityQueue<T>::reduce(Reducer<Y> function, const Y& initial) const {
+    if (!function) return std::unexpected("Не задана функция свёртки");
 
     Y result = initial;
     PriorityQueue<T> source(*this);
 
     while (!source.empty()) {
-        T value = source.pop();
-        result = function(value, result);
+        auto value = source.pop();
+        if (!value) return std::unexpected(value.error());
+        result = function(*value, result);
     }
 
     return result;

@@ -219,6 +219,9 @@ void verify_rendering(platform::Window& window) {
     must(simulation.push(20));
     for (int i = 0; i < 12; ++i) must(simulation.step());
     verify_frame(window, imgui, renderer, simulation);
+    must(simulation.set_platform_angle(8.f * b2_pi / 180.f));
+    for (int i = 0; i < 60; ++i) must(simulation.step());
+    verify_frame(window, imgui, renderer, simulation);
     must(simulation.restart());
     must(simulation.step());
     const auto before_width = window.get_framebuffer_width();

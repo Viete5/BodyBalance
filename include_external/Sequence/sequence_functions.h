@@ -4,11 +4,11 @@
 #include "mutable_list_sequence.h"
 
 template <typename T>
-sequence<sequence<T>*>* split(const sequence<T>* seq, bool (*split_func)(const T&));
+std::expected<sequence<sequence<T>*>*, std::string> split(const sequence<T>* seq, bool (*split_func)(const T&));
 template <typename T>
-sequence<sequence<T>*>* zipN(const sequence<sequence<T>*>* sequences);
+std::expected<sequence<sequence<T>*>*, std::string> zipN(const std::expected<sequence<sequence<T>*>*, std::string> sequences);
 template <typename T>
-sequence<sequence<T>*>* unzipN(const sequence<sequence<T>*>* sequences);
+std::expected<sequence<sequence<T>*>*, std::string> unzipN(const std::expected<sequence<sequence<T>*>*, std::string> sequences);
 
 #include "sequence_functions.tpp"
 

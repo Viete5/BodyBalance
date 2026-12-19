@@ -38,14 +38,16 @@ public:
     static std::expected<Human, std::string> create(engine::physics::PhysicsWorld& world);
 
     const UndirectedGraph<BodyPartType, Joint>& graph() const { return anatomy; }
-    const BodyPart& part(BodyPartType type) const { return parts.get(type); }
-    engine::physics::BodyId body_id(BodyPartType type) const { return bodies.get(type); }
-    const Motor& motor(JointType type) const { return joints.get(type); }
-    engine::physics::JointId joint_id(JointType type) const { return motor(type).id; }
+    std::expected<const BodyPart*, std::string> part(BodyPartType type) const { return parts.get(type); }
+    std::expected<engine::physics::BodyId, std::string> body_id(BodyPartType type) const;
+    std::expected<const Motor*, std::string> motor(JointType type) const { return joints.get(type); }
+    std::expected<engine::physics::JointId, std::string> joint_id(JointType type) const;
 
 private:
     Human();
     std::expected<void, std::string> build(engine::physics::PhysicsWorld& world);
+
+    std::expected<void, std::string> build_bodies(engine::physics::PhysicsWorld& world);
 
     UndirectedGraph<BodyPartType, Joint> anatomy;
     Dictionary<BodyPartType, BodyPart> parts;

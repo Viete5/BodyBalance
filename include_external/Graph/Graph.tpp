@@ -54,7 +54,7 @@ template <typename V, typename W>
 bool Graph<V, W>::add_vertex(const V& vertex) {
     if (contains_vertex(vertex)) return false;
 
-    adjacency.add(vertex, NeighborList());
+    if (!adjacency.add(vertex, NeighborList())) return false;
     vertex_list.append(vertex);
     return true;
 }
@@ -64,7 +64,7 @@ bool Graph<V, W>::remove_vertex(const V& vertex) {
     if (!contains_vertex(vertex)) return false;
 
     for (int i = 0; i < vertex_list.get_length(); ++i) {
-        const V& u = vertex_list[i];
+        const V& u = vertex_list.at_unchecked(i);
         if (!(u == vertex)) {
             if (contains_edge(u, vertex)) {
                 remove_edge(u, vertex);
@@ -83,8 +83,8 @@ bool Graph<V, W>::remove_vertex(const V& vertex) {
 
     mutable_array_sequence<V> new_vertices;
     for (int i = 0; i < vertex_list.get_length(); ++i) {
-        if (!(vertex_list[i] == vertex)) {
-            new_vertices.append(vertex_list[i]);
+        if (!(vertex_list.at_unchecked(i) == vertex)) {
+            new_vertices.append(vertex_list.at_unchecked(i));
         }
     }
     vertex_list = new_vertices;
@@ -101,9 +101,11 @@ template <typename V, typename W>
 bool Graph<V, W>::contains_edge(const V& from, const V& to) const {
     if (!contains_vertex(from) || !contains_vertex(to)) return false;
 
-    const NeighborList& neighbors = adjacency.get(from);
+    auto entry = adjacency.get(from);
+    if (!entry) return false;
+    const NeighborList& neighbors = **entry;
     for (int i = 0; i < neighbors.get_length(); ++i) {
-        if (neighbors[i].vertex == to) {
+        if (neighbors.at_unchecked(i).vertex == to) {
             return true;
         }
     }
@@ -120,10 +122,12 @@ std::expected<W, std::string> Graph<V, W>::get_edge_weight(const V& from, const 
         return std::unexpected("Целевая вершина не найдена в графе");
     }
 
-    const NeighborList& neighbors = adjacency.get(from);
+    auto entry = adjacency.get(from);
+    if (!entry) return std::unexpected(entry.error());
+    const NeighborList& neighbors = **entry;
     for (int i = 0; i < neighbors.get_length(); ++i) {
-        if (neighbors[i].vertex == to) {
-            return neighbors[i].weight;
+        if (neighbors.at_unchecked(i).vertex == to) {
+            return neighbors.at_unchecked(i).weight;
         }
     }
 
@@ -140,7 +144,9 @@ std::expected<typename Graph<V, W>::NeighborList, std::string> Graph<V, W>::get_
     if (!contains_vertex(vertex)) {
         return std::unexpected("Вершина не найдена в графе");
     }
-    return adjacency.get(vertex);
+    auto neighbors = adjacency.get(vertex);
+    if (!neighbors) return std::unexpected(neighbors.error());
+    return **neighbors;
 }
 
 template <typename V, typename W>
@@ -161,7 +167,8 @@ bool Graph<V, W>::is_empty() const {
 template <typename V, typename W>
 void Graph<V, W>::clear_edges() {
     for (int i = 0; i < vertex_list.get_length(); ++i) {
-        adjacency.get(vertex_list[i]) = NeighborList();
+        auto entry = adjacency.get(vertex_list.at_unchecked(i));
+        if (entry) **entry = NeighborList();
     }
     edge_count = 0;
 }
@@ -188,7 +195,9 @@ std::expected<mutable_array_sequence<V>, std::string> Graph<V, W>::dfs(const V& 
     stack.append(start);
 
     while (stack.get_length() > 0) {
-        V current = stack.pop();
+        auto item = stack.pop();
+        if (!item) return std::unexpected(item.error());
+        V current = *item;
 
         if (visited.contains_key(current)) {
             continue;
@@ -197,10 +206,12 @@ std::expected<mutable_array_sequence<V>, std::string> Graph<V, W>::dfs(const V& 
         visited.add(current, true);
         result.append(current);
 
-        const NeighborList& neighbors = adjacency.get(current);
+        auto entry = adjacency.get(current);
+        if (!entry) return std::unexpected(entry.error());
+        const NeighborList& neighbors = **entry;
         // Добавляем в стек в обратном порядке, чтобы первый сосед исследовался первым
         for (int i = neighbors.get_length() - 1; i >= 0; --i) {
-            const V& next = neighbors[i].vertex;
+            const V& next = neighbors.at_unchecked(i).vertex;
             if (!visited.contains_key(next)) {
                 stack.append(next);
             }
@@ -226,7 +237,7 @@ std::expected<mutable_array_sequence<V>, std::string> Graph<V, W>::bfs(const V& 
 
     int head = 0;
     while (head < queue.get_length()) {
-        V current = queue[head++];
+        V current = queue.at_unchecked(head++);
 
         if (visited.contains_key(current)) {
             continue;
@@ -235,9 +246,11 @@ std::expected<mutable_array_sequence<V>, std::string> Graph<V, W>::bfs(const V& 
         visited.add(current, true);
         result.append(current);
 
-        const NeighborList& neighbors = adjacency.get(current);
+        auto entry = adjacency.get(current);
+        if (!entry) return std::unexpected(entry.error());
+        const NeighborList& neighbors = **entry;
         for (int i = 0; i < neighbors.get_length(); ++i) {
-            const V& next = neighbors[i].vertex;
+            const V& next = neighbors.at_unchecked(i).vertex;
             if (!visited.contains_key(next)) {
                 queue.append(next);
             }
@@ -262,10 +275,12 @@ bool Graph<V, W>::has_path(const V& from, const V& to) const {
 
     int head = 0;
     while (head < queue.get_length()) {
-        V current = queue[head++];
-        const NeighborList& neighbors = adjacency.get(current);
+        V current = queue.at_unchecked(head++);
+        auto entry = adjacency.get(current);
+        if (!entry) return false;
+        const NeighborList& neighbors = **entry;
         for (int i = 0; i < neighbors.get_length(); ++i) {
-            const V& next = neighbors[i].vertex;
+            const V& next = neighbors.at_unchecked(i).vertex;
             if (next == to) return true;
             if (!visited.contains_key(next)) {
                 visited.add(next, true);
@@ -306,10 +321,12 @@ std::expected<mutable_array_sequence<V>, std::string> Graph<V, W>::find_path(con
     bool found = false;
 
     while (head < queue.get_length() && !found) {
-        V current = queue[head++];
-        const NeighborList& neighbors = adjacency.get(current);
+        V current = queue.at_unchecked(head++);
+        auto entry = adjacency.get(current);
+        if (!entry) return std::unexpected(entry.error());
+        const NeighborList& neighbors = **entry;
         for (int i = 0; i < neighbors.get_length(); ++i) {
-            const V& next = neighbors[i].vertex;
+            const V& next = neighbors.at_unchecked(i).vertex;
             if (!visited.contains_key(next)) {
                 visited.add(next, true);
                 parent.add(next, current);
@@ -330,12 +347,14 @@ std::expected<mutable_array_sequence<V>, std::string> Graph<V, W>::find_path(con
     V curr = to;
     reverse_path.append(curr);
     while (!(curr == from)) {
-        curr = parent.get(curr);
+        auto previous = parent.get(curr);
+        if (!previous) return std::unexpected(previous.error());
+        curr = **previous;
         reverse_path.append(curr);
     }
 
     for (int i = reverse_path.get_length() - 1; i >= 0; --i) {
-        path.append(reverse_path[i]);
+        path.append(reverse_path.at_unchecked(i));
     }
     return path;
 }

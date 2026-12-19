@@ -1,6 +1,9 @@
 #ifndef BINARY_SEARCH_TREE_HPP
 #define BINARY_SEARCH_TREE_HPP
 
+#include <expected>
+#include <string>
+
 #include "BinarySearchTreeBase.hpp"
 
 template <typename T>
@@ -17,7 +20,7 @@ public:
     BinarySearchTree();
     BinarySearchTree(Comparator compare);
 
-    void add(const T& data) override;
+    std::expected<void, std::string> add(const T& data) override;
     void remove(const T& data) override;
     BinarySearchTreeBase<T>* create_empty() const override;
     BinarySearchTreeBase<T>* copy() const override;

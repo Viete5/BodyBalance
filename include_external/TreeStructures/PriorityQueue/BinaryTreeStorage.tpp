@@ -1,11 +1,10 @@
 #include "BinaryTreeStorage.hpp"
 
-#include <stdexcept>
+#include <memory>
 
 template <typename T>
 BinaryTreeStorage<T>::BinaryTreeStorage(BinarySearchTreeBase<T>* tree)
     : tree(tree) {
-    if (!tree) throw std::invalid_argument("Tree must not be null");
 }
 
 template <typename T>
@@ -46,20 +45,20 @@ BinaryTreeStorage<T>& BinaryTreeStorage<T>::operator=(BinaryTreeStorage&& other)
 }
 
 template <typename T>
-void BinaryTreeStorage<T>::add(const T& value) {
-    if (!tree) throw std::runtime_error("Storage has no tree");
-    tree->add(value);
+std::expected<void, std::string> BinaryTreeStorage<T>::add(const T& value) {
+    if (!tree) return std::unexpected("Дерево не задано");
+    return tree->add(value);
 }
 
 template <typename T>
-const T& BinaryTreeStorage<T>::top() const {
-    if (is_empty()) throw std::runtime_error("Storage is empty");
+std::expected<const T*, std::string> BinaryTreeStorage<T>::top() const {
+    if (is_empty()) return std::unexpected("Хранилище пусто");
     return tree->top();
 }
 
 template <typename T>
-T BinaryTreeStorage<T>::extract_top() {
-    if (is_empty()) throw std::runtime_error("Storage is empty");
+std::expected<T, std::string> BinaryTreeStorage<T>::extract_top() {
+    if (is_empty()) return std::unexpected("Хранилище пусто");
     return tree->extract_top();
 }
 
@@ -89,28 +88,26 @@ BinaryTreeStorage<T>* BinaryTreeStorage<T>::copy() const {
 }
 
 template <typename T>
-BinaryTreeStorage<T>* BinaryTreeStorage<T>::map(Transform transform) const {
-    if (!tree) return copy();
+std::expected<IPriorityQueueStorage<T>*, std::string> BinaryTreeStorage<T>::map(Transform transform) const {
+    if (!tree) return std::unexpected("Дерево не задано");
 
-    BinarySearchTreeBase<T>* result = tree->map(transform);
-    try {
-        return new BinaryTreeStorage<T>(result);
-    } catch (...) {
-        delete result;
-        throw;
-    }
+    auto result = tree->map(transform);
+    if (!result) return std::unexpected(result.error());
+    std::unique_ptr<BinarySearchTreeBase<T>> owner(*result);
+    auto* storage = new BinaryTreeStorage<T>(owner.get());
+    owner.release();
+    return storage;
 }
 
 template <typename T>
-BinaryTreeStorage<T>* BinaryTreeStorage<T>::where(Predicate predicate) const {
-    if (!predicate) throw std::invalid_argument("Predicate must not be null");
-    if (!tree) return copy();
+std::expected<IPriorityQueueStorage<T>*, std::string> BinaryTreeStorage<T>::where(Predicate predicate) const {
+    if (!predicate) return std::unexpected("Не задано условие отбора");
+    if (!tree) return std::unexpected("Дерево не задано");
 
-    BinarySearchTreeBase<T>* result = tree->where(predicate);
-    try {
-        return new BinaryTreeStorage<T>(result);
-    } catch (...) {
-        delete result;
-        throw;
-    }
+    auto result = tree->where(predicate);
+    if (!result) return std::unexpected(result.error());
+    std::unique_ptr<BinarySearchTreeBase<T>> owner(*result);
+    auto* storage = new BinaryTreeStorage<T>(owner.get());
+    owner.release();
+    return storage;
 }

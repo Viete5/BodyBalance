@@ -1,6 +1,9 @@
 #ifndef BINARY_TREE_STORAGE_HPP
 #define BINARY_TREE_STORAGE_HPP
 
+#include <expected>
+#include <string>
+
 #include "../Abstract/IPriorityQueueStorage.hpp"
 #include "../BinaryTree/BinarySearchTreeBase.hpp"
 
@@ -22,9 +25,9 @@ public:
     BinaryTreeStorage(BinaryTreeStorage&& other) noexcept;
     BinaryTreeStorage& operator=(BinaryTreeStorage&& other) noexcept;
 
-    void add(const T& value) override;
-    const T& top() const override;
-    T extract_top() override;
+    std::expected<void, std::string> add(const T& value) override;
+    std::expected<const T*, std::string> top() const override;
+    std::expected<T, std::string> extract_top() override;
 
     bool contains(const T& value) const override;
     bool is_empty() const override;
@@ -32,8 +35,8 @@ public:
     void clear() override;
 
     BinaryTreeStorage* copy() const override;
-    BinaryTreeStorage* map(Transform transform) const override;
-    BinaryTreeStorage* where(Predicate predicate) const override;
+    std::expected<IPriorityQueueStorage<T>*, std::string> map(Transform transform) const override;
+    std::expected<IPriorityQueueStorage<T>*, std::string> where(Predicate predicate) const override;
 };
 
 #include "BinaryTreeStorage.tpp"

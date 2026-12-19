@@ -1,6 +1,9 @@
 #ifndef BALANCED_TREE_HPP
 #define BALANCED_TREE_HPP
 
+#include <expected>
+#include <string>
+
 #include "BinarySearchTreeBase.hpp"
 
 template <typename T>
@@ -23,7 +26,7 @@ public:
     BalancedTree();
     BalancedTree(Comparator compare);
 
-    void add(const T&) override;
+    std::expected<void, std::string> add(const T&) override;
     void remove(const T&) override;
     BinarySearchTreeBase<T>* create_empty() const override;
     BinarySearchTreeBase<T>* copy() const override;

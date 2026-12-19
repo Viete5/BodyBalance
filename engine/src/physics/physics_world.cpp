@@ -50,7 +50,7 @@ std::expected<BodyId, std::string> PhysicsWorld::add_body(const b2BodyDef& defin
     }
     const BodyId id = bodies.get_length();
     bodies.append(nullptr);
-    bodies[id] = native_world.CreateBody(&definition);
+    bodies.at_unchecked(id) = native_world.CreateBody(&definition);
     return id;
 }
 
@@ -65,7 +65,7 @@ std::expected<BodyId, std::string> PhysicsWorld::add_box(const b2BodyDef& defini
     material.shape = &shape;
     const auto id = add_body(definition);
     if (!id) return std::unexpected(id.error());
-    bodies[*id]->CreateFixture(&material);
+    bodies.at_unchecked(*id)->CreateFixture(&material);
     return id;
 }
 
@@ -86,7 +86,7 @@ std::expected<JointId, std::string> PhysicsWorld::add_revolute(const b2RevoluteJ
     }
     const JointId id = joints.get_length();
     joints.append(nullptr);
-    joints[id] = static_cast<b2RevoluteJoint*>(native_world.CreateJoint(&definition));
+    joints.at_unchecked(id) = static_cast<b2RevoluteJoint*>(native_world.CreateJoint(&definition));
     return id;
 }
 
@@ -94,28 +94,28 @@ std::expected<b2Body*, std::string> PhysicsWorld::body(BodyId id) {
     if (id < 0 || id >= body_count()) {
         return std::unexpected("Неизвестное тело " + std::to_string(id));
     }
-    return bodies[id];
+    return bodies.at_unchecked(id);
 }
 
 std::expected<const b2Body*, std::string> PhysicsWorld::body(BodyId id) const {
     if (id < 0 || id >= body_count()) {
         return std::unexpected("Неизвестное тело " + std::to_string(id));
     }
-    return bodies[id];
+    return bodies.at_unchecked(id);
 }
 
 std::expected<b2RevoluteJoint*, std::string> PhysicsWorld::joint(JointId id) {
     if (id < 0 || id >= joint_count()) {
         return std::unexpected("Неизвестный сустав " + std::to_string(id));
     }
-    return joints[id];
+    return joints.at_unchecked(id);
 }
 
 std::expected<const b2RevoluteJoint*, std::string> PhysicsWorld::joint(JointId id) const {
     if (id < 0 || id >= joint_count()) {
         return std::unexpected("Неизвестный сустав " + std::to_string(id));
     }
-    return joints[id];
+    return joints.at_unchecked(id);
 }
 
 int PhysicsWorld::body_count() const { return bodies.get_length(); }
@@ -123,7 +123,7 @@ int PhysicsWorld::joint_count() const { return joints.get_length(); }
 
 std::expected<BodyId, std::string> PhysicsWorld::id_of(const b2Body* body) const {
     for (BodyId id = 0; id < body_count(); ++id) {
-        if (bodies[id] == body) {
+        if (bodies.at_unchecked(id) == body) {
             return id;
         }
     }
@@ -165,7 +165,7 @@ std::expected<std::unique_ptr<PhysicsWorld>, std::string> PhysicsWorld::copy() c
     // Порядок регистрации сохраняет локальные идентификаторы тел и суставов.
     mutable_array_sequence<const b2Fixture*> fixtures;
     for (BodyId id = 0; id < body_count(); ++id) {
-        const auto& source = *bodies[id];
+        const auto& source = *bodies.at_unchecked(id);
         b2BodyDef def;
         def.type = source.GetType();
         def.position = source.GetPosition();
@@ -179,7 +179,7 @@ std::expected<std::unique_ptr<PhysicsWorld>, std::string> PhysicsWorld::copy() c
         def.gravityScale = source.GetGravityScale();
         auto created = target.add_body(def);
         if (!created) return std::unexpected(created.error());
-        auto& body = *target.bodies[id];
+        auto& body = *target.bodies.at_unchecked(id);
 
         // Box2D добавляет формы в начало списка и копирует геометрию в новый мир.
         for (auto* fixture = source.GetFixtureList(); fixture; fixture = fixture->GetNext()) {
@@ -189,7 +189,9 @@ std::expected<std::unique_ptr<PhysicsWorld>, std::string> PhysicsWorld::copy() c
             fixtures.append(fixture);
         }
         while (fixtures.get_length() > 0) {
-            const auto* fixture = fixtures.pop();
+            auto next_fixture = fixtures.pop();
+            if (!next_fixture) return std::unexpected(next_fixture.error());
+            const auto* fixture = *next_fixture;
             b2FixtureDef material;
             material.shape = fixture->GetShape();
             material.density = fixture->GetDensity();
@@ -208,14 +210,14 @@ std::expected<std::unique_ptr<PhysicsWorld>, std::string> PhysicsWorld::copy() c
     }
 
     for (JointId id = 0; id < joint_count(); ++id) {
-        auto& source = *joints[id];
+        auto& source = *joints.at_unchecked(id);
         auto a = id_of(source.GetBodyA());
         auto b = id_of(source.GetBodyB());
         if (!a) return std::unexpected(a.error());
         if (!b) return std::unexpected(b.error());
         b2RevoluteJointDef def;
-        def.bodyA = target.bodies[*a];
-        def.bodyB = target.bodies[*b];
+        def.bodyA = target.bodies.at_unchecked(*a);
+        def.bodyB = target.bodies.at_unchecked(*b);
         def.localAnchorA = source.GetLocalAnchorA();
         def.localAnchorB = source.GetLocalAnchorB();
         def.referenceAngle = source.GetReferenceAngle();
@@ -232,9 +234,9 @@ std::expected<std::unique_ptr<PhysicsWorld>, std::string> PhysicsWorld::copy() c
 
     // Сдвиг центра масс при создании форм может менять скорость тела.
     for (BodyId id = 0; id < body_count(); ++id) {
-        target.bodies[id]->SetLinearVelocity(bodies[id]->GetLinearVelocity());
-        target.bodies[id]->SetAngularVelocity(bodies[id]->GetAngularVelocity());
-        target.bodies[id]->SetAwake(bodies[id]->IsAwake());
+        target.bodies.at_unchecked(id)->SetLinearVelocity(bodies.at_unchecked(id)->GetLinearVelocity());
+        target.bodies.at_unchecked(id)->SetAngularVelocity(bodies.at_unchecked(id)->GetAngularVelocity());
+        target.bodies.at_unchecked(id)->SetAwake(bodies.at_unchecked(id)->IsAwake());
     }
     return result;
 }
@@ -252,8 +254,8 @@ std::expected<void, std::string> PhysicsWorld::set_gravity(b2Vec2 gravity) {
     world_settings.gravity = gravity;
     native_world.SetGravity(gravity);
     for (BodyId id = 0; id < body_count(); ++id) {
-        if (bodies[id]->GetType() == b2_dynamicBody) {
-            bodies[id]->SetAwake(true);
+        if (bodies.at_unchecked(id)->GetType() == b2_dynamicBody) {
+            bodies.at_unchecked(id)->SetAwake(true);
         }
     }
     return {};

@@ -6,7 +6,20 @@
 
 namespace balance::ui {
 
-enum class Command { None, Toggle, Step, Restart, PushLeft, PushRight };
+enum class Command {
+    None,
+    Toggle,
+    Step,
+    Restart,
+    PushLeft,
+    PushRight,
+    TiltLeft,
+    TiltZero,
+    TiltRight,
+    Depth1,
+    Depth2,
+    Depth3
+};
 
 class SimulationPanel final {
 public:

@@ -1,7 +1,7 @@
 #include "BinarySearchTreeBase.hpp"
 #include "../tools/TreeTraversals.hpp"
 
-#include <stdexcept>
+#include <memory>
 #include <iostream>
 #include <ostream>
 
@@ -21,18 +21,14 @@ typename BinarySearchTreeBase<T>::Node*
 BinarySearchTreeBase<T>::copy(Node* other_root, std::size_t& count) const {
     if (!other_root) return nullptr;
 
-    Node* new_root = new Node(other_root->data);
+    auto deleter = [this](Node* node) { clear(node); };
+    std::unique_ptr<Node, decltype(deleter)> new_root(new Node(other_root->data), deleter);
     new_root->height = other_root->height;
-    try {
-        new_root->left = copy(other_root->left, count);
-        new_root->right = copy(other_root->right, count);
-    } catch (...) {
-        clear(new_root);
-        throw;
-    }
+    new_root->left = copy(other_root->left, count);
+    new_root->right = copy(other_root->right, count);
 
     ++count;
-    return new_root;
+    return new_root.release();
 }
 
 template <typename T>
@@ -68,13 +64,13 @@ bool BinarySearchTreeBase<T>::same_nodes(const Node* first, const Node* second) 
 }
 
 template <typename T>
-void BinarySearchTreeBase<T>::map_nodes(Node* node, BinarySearchTreeBase<T>* result, Transform transform) const {
-    if (!node) return;
-
-    result->add(transform(node->data));
-
-    map_nodes(node->left, result, transform);
-    map_nodes(node->right, result, transform);
+std::expected<void, std::string> BinarySearchTreeBase<T>::map_nodes(Node* node, BinarySearchTreeBase<T>* result, Transform transform) const {
+    if (!node) return {};
+    auto added = result->add(transform(node->data));
+    if (!added) return added;
+    auto left = map_nodes(node->left, result, transform);
+    if (!left) return left;
+    return map_nodes(node->right, result, transform);
 }
 
 
@@ -108,7 +104,6 @@ void BinarySearchTreeBase<T>::save_nodes(Node* node, std::string& result, String
 template <typename T>
 BinarySearchTreeBase<T>::BinarySearchTreeBase(Comparator compare)
     : root(nullptr), size(0), compare(compare) {
-    if (!compare) throw std::invalid_argument("Comparator must not be null");
 }
 
 template <typename T>
@@ -124,8 +119,9 @@ template <typename T>
 BinarySearchTreeBase<T>& BinarySearchTreeBase<T>::operator=(const BinarySearchTreeBase& other) {
     if (this == &other) return *this;
 
+    Node* new_root = copy(other.root);
     clear();
-    root = copy(other.root);
+    root = new_root;
     size = other.size;
     compare = other.compare;
 
@@ -154,47 +150,43 @@ BinarySearchTreeBase<T>& BinarySearchTreeBase<T>::operator=(BinarySearchTreeBase
 }
 
 template <typename T>
-T& BinarySearchTreeBase<T>::get(const T& data) {
+std::expected<T*, std::string> BinarySearchTreeBase<T>::get(const T& data) {
     Node* node = find_node(root, data);
-    if (!node) throw std::runtime_error("Value is not in the tree");
-    return node->data;
+    if (!node) return std::unexpected("Значение отсутствует в дереве");
+    return &node->data;
 }
 
 template <typename T>
-const T& BinarySearchTreeBase<T>::get(const T& data) const {
+std::expected<const T*, std::string> BinarySearchTreeBase<T>::get(const T& data) const {
     Node* node = find_node(root, data);
-    if (!node) throw std::runtime_error("Value is not in the tree");
-    return node->data;
+    if (!node) return std::unexpected("Значение отсутствует в дереве");
+    return &node->data;
 }
 
 template <typename T>
-BinarySearchTreeBase<T>* BinarySearchTreeBase<T>::get_subtree(const T& root_value) const {
+std::expected<BinarySearchTreeBase<T>*, std::string> BinarySearchTreeBase<T>::get_subtree(const T& root_value) const {
     Node* node = find_node(root, root_value);
-    if (!node) throw std::runtime_error("Value is not in the tree");
+    if (!node) return std::unexpected("Значение отсутствует в дереве");
 
-    BinarySearchTreeBase<T>* result = create_empty();
-    try {
-        result->root = copy(node, result->size);
-    } catch (...) {
-        delete result;
-        throw;
-    }
-
-    return result;
+    std::unique_ptr<BinarySearchTreeBase<T>> result(create_empty());
+    result->root = copy(node, result->size);
+    return result.release();
 }
 
 template <typename T>
-const T& BinarySearchTreeBase<T>::top() const {
-    if (!root) throw std::runtime_error("Tree is empty");
+std::expected<const T*, std::string> BinarySearchTreeBase<T>::top() const {
+    if (!root) return std::unexpected("Дерево пусто");
 
     Node* node = root;
     while (node->left) node = node->left;
-    return node->data;
+    return &node->data;
 }
 
 template <typename T>
-T BinarySearchTreeBase<T>::extract_top() {
-    T value = top();
+std::expected<T, std::string> BinarySearchTreeBase<T>::extract_top() {
+    auto first = top();
+    if (!first) return std::unexpected(first.error());
+    T value = **first;
     remove(value);
     return value;
 }
@@ -235,41 +227,30 @@ void BinarySearchTreeBase<T>::clear() {
 }
 
 template <typename T>
-BinarySearchTreeBase<T>* BinarySearchTreeBase<T>::map(Transform transform) const {
+std::expected<BinarySearchTreeBase<T>*, std::string> BinarySearchTreeBase<T>::map(Transform transform) const {
     if (!transform) {
         return copy();
     }
 
-    BinarySearchTreeBase<T>* result = create_empty();
-    try {
-        map_nodes(root, result, transform);
-    } catch (...) {
-        delete result;
-        throw;
-    }
-
-    return result;
+    std::unique_ptr<BinarySearchTreeBase<T>> result(create_empty());
+    auto mapped = map_nodes(root, result.get(), transform);
+    if (!mapped) return std::unexpected(mapped.error());
+    return result.release();
 }
 
 template <typename T>
-BinarySearchTreeBase<T>* BinarySearchTreeBase<T>::where(Predicate predicate) const {
-    if (!predicate) throw std::invalid_argument("Predicate must not be null");
+std::expected<BinarySearchTreeBase<T>*, std::string> BinarySearchTreeBase<T>::where(Predicate predicate) const {
+    if (!predicate) return std::unexpected("Не задано условие отбора");
 
-    BinarySearchTreeBase<T>* result = create_empty();
-    try {
-        where_nodes(root, result, predicate);
-    } catch (...) {
-        delete result;
-        throw;
-    }
-
-    return result;
+    std::unique_ptr<BinarySearchTreeBase<T>> result(create_empty());
+    where_nodes(root, result.get(), predicate);
+    return result.release();
 }
 
 template <typename T>
 template <typename Y>
-Y BinarySearchTreeBase<T>::reduce(Reducer<Y> function, const Y& initial) const {
-    if (!function) throw std::invalid_argument("Reducer must not be null");
+std::expected<Y, std::string> BinarySearchTreeBase<T>::reduce(Reducer<Y> function, const Y& initial) const {
+    if (!function) return std::unexpected("Не задана функция свёртки");
 
     Y result = initial;
     reduce_nodes(root, result, function);
@@ -277,8 +258,8 @@ Y BinarySearchTreeBase<T>::reduce(Reducer<Y> function, const Y& initial) const {
 }
 
 template <typename T>
-std::string BinarySearchTreeBase<T>::to_string(StringConverter converter) const {
-    if (!converter) throw std::invalid_argument("String converter must not be null");
+std::expected<std::string, std::string> BinarySearchTreeBase<T>::to_string(StringConverter converter) const {
+    if (!converter) return std::unexpected("Не задано преобразование в строку");
 
     std::string result;
     save_nodes(root, result, converter);
@@ -288,17 +269,18 @@ std::string BinarySearchTreeBase<T>::to_string(StringConverter converter) const 
 }
 
 template <typename T>
-void BinarySearchTreeBase<T>::traverse(Visit visit, Traversal traversal) const {
-    if (!traversal || !visit) return;
+std::expected<void, std::string> BinarySearchTreeBase<T>::traverse(Visit visit, Traversal traversal) const {
+    if (!traversal || !visit) return std::unexpected("Не задана функция обхода");
     traversal(root, visit);
+    return {};
 }
 
 template <typename T>
-void BinarySearchTreeBase<T>::print_structure(
+std::expected<void, std::string> BinarySearchTreeBase<T>::print_structure(
     std::ostream& out, StringConverter converter, std::size_t max_depth) const {
-    if (!converter) throw std::invalid_argument("String converter must not be null");
-    if (max_depth > 5) throw std::invalid_argument("Maximum depth is 5");
-    if (!root) { out << "[пусто]\n"; return; }
+    if (!converter) return std::unexpected("Не задано преобразование в строку");
+    if (max_depth > 5) return std::unexpected("Максимальная глубина равна 5");
+    if (!root) { out << "[пусто]\n"; return {}; }
 
     mutable_array_sequence<const Node*> level;
     level.append(root);
@@ -309,7 +291,7 @@ void BinarySearchTreeBase<T>::print_structure(
         mutable_array_sequence<std::string> values;
         more = false;
         for (int i = 0; i < level.get_length(); ++i) {
-            const Node* node = level[i];
+            const Node* node = level.at_unchecked(i);
             std::string value = node ? converter(node->data) : "";
             values.append(node && value.empty() ? "\"\"" : value);
             next.append(node ? node->left : nullptr);
@@ -322,4 +304,5 @@ void BinarySearchTreeBase<T>::print_structure(
     }
     print_tree_levels(out, levels);
     if (more) out << "... (ниже есть узлы)\n";
+    return {};
 }
